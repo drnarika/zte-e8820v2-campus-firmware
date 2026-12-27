@@ -58,6 +58,8 @@ class SerialConsole:
             if ":/#" in acc or "Please press Enter to activate this console" in acc:
                 self.sock.sendall(b"\n")
                 time.sleep(6.0)  # allow uci-defaults, zram, firewall & network init to finish
+                self.sock.sendall(b"stty -echo cols 512 2>/dev/null || true\n")
+                time.sleep(0.5)
                 self.drain(1.0)
                 out = self.cmd("uname -a", timeout=15)
                 if "Linux" in out:
@@ -65,44 +67,43 @@ class SerialConsole:
                     return
         raise TimeoutError(f"QEMU failed to reach shell within {timeout}s:\n{acc[-1200:]}")
 
+    def _send_paced(self, text: str) -> None:
+        # Pace writes in tiny chunks to avoid 16-byte 16550A UART FIFO overrun
+        data = text.encode("utf-8")
+        for i in range(0, len(data), 16):
+            self.sock.sendall(data[i:i + 16])
+            time.sleep(0.015)
+
     def cmd(self, command: str, timeout: int = 30) -> str:
         tag = str(int(time.time() * 1000) % 1000000)
         marker = f"__DONE_{tag}__"
-        self.drain(0.15)
-        # Split marker in echoed command so TTY echo never falsely matches real output
-        wire = f"{command}; echo \"__DONE\"_\"{tag}__=$?\"\n"
-        self.sock.sendall(wire.encode("utf-8"))
+        self.drain(0.1)
+        self._send_paced(f"{command}\necho {marker}=$?\n")
         end = time.time() + timeout
         buf = ""
         while time.time() < end:
-            buf += self.drain(0.25)
+            buf += self.drain(0.2)
             if f"{marker}=" in buf:
                 break
         if f"{marker}=" not in buf:
             raise TimeoutError(f"Command timed out: {command}\nPartial output:\n{buf[-600:]}")
-        # Extract lines between echoed command and real marker output
-        lines = buf.splitlines()
         out_lines = []
-        started = False
-        for ln in lines:
+        for ln in buf.splitlines():
             if f"{marker}=" in ln:
                 break
-            if not started:
-                if f'"{tag}__=' in ln or command.strip()[:16] in ln:
-                    started = True
-                continue
-            out_lines.append(ln)
-        return "\n".join(out_lines)
+            # Strip busybox prompt prefixes if any
+            cleaned = re.sub(r"^root@[^:]+:[^#]*#\s*", "", ln)
+            out_lines.append(cleaned)
+        return "\n".join(out_lines).strip()
 
-    def run_script(self, script_text: str, timeout: int = 60) -> str:
-        import base64
-        b64 = base64.b64encode(script_text.encode("utf-8")).decode("ascii")
-        # Write in small chunks so 16-byte UART FIFO never drops bytes
-        self.cmd("rm -f /tmp/e2e_step.b64 /tmp/e2e_step.sh", timeout=15)
-        for i in range(0, len(b64), 120):
-            chunk = b64[i:i + 120]
-            self.cmd(f"printf '%s' '{chunk}' >> /tmp/e2e_step.b64", timeout=15)
-        self.cmd("base64 -d /tmp/e2e_step.b64 > /tmp/e2e_step.sh", timeout=15)
+    def run_script(self, script_text: str, timeout: int = 90) -> str:
+        self.cmd("rm -f /tmp/e2e_step.sh", timeout=15)
+        self._send_paced("cat << 'E2E_SCRIPT_EOF' > /tmp/e2e_step.sh\n")
+        for line in script_text.splitlines():
+            self._send_paced(line + "\n")
+        self._send_paced("E2E_SCRIPT_EOF\n")
+        time.sleep(0.3)
+        self.drain(0.3)
         return self.cmd("sh /tmp/e2e_step.sh", timeout=timeout)
 
 
