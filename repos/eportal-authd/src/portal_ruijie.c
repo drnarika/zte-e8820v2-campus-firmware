@@ -302,7 +302,7 @@ eportal_rc_t eportal_login(const eportal_config_t *cfg, eportal_session_t *sess)
         enc_user, enc_pwd, enc_svc, qs_enc, enc_pe
     );
 
-    char login_url[512], referer[1280];
+    char login_url[512], referer[1408];
     snprintf(login_url, sizeof(login_url), "%s/eportal/InterFace.do?method=login", base);
     snprintf(referer, sizeof(referer), "%s/eportal/index.jsp?%s", base, sess->query_string);
 
