@@ -1,13 +1,13 @@
 # repos/ttl-guard
 
-面向校园网防多设备 NAT 检测的 `iptables` 防火墙加固子仓（零常驻进程、零内存开销）。
+面向校园网防多设备 NAT 检测的 `iptables` 防火墙加固与 64MB 轻量运维子仓（零常驻进程、零内存开销）。
 
 ## 功能清单
 1. **TTL 归一化**：WAN 出方向统一固定为 `64`（Android/Linux/macOS）或 `128`（Windows）；
-2. **反探测**：WAN 入方向包 TTL 置 `2`（防外层探测穿透局域网），直接丢弃发往路由器或转发的 `TTL=1` 探测包；
-3. **可选一键加固**：
-   - 封禁 QUIC（UDP 443）防止绕过明文检测/独立指纹；
-   - 屏蔽 mDNS(5353)、SSDP(1900)、LLMNR(5355)、NetBIOS(137-138)、WS-Discovery(3702) 多播泄漏；
-   - DNS(53) / NTP(123) 透明劫持到路由器本机；
-   - 禁止 LAN 客户端直连校园网认证门户 IP（防前端 JS 探针采集多终端指纹）；
-   - 单机并发连接数上限保护（保护 64MB conntrack 表并避免并发异常特征）。
+2. **IPv4 IP-ID 防检测联动**：配合 `repos/rkp-ipid`，在 `mangle POSTROUTING` 对 WAN 出包打 `0x10/0x30`（顺序递增）或 `0x30/0x30`（随机）标记；
+3. **反探测**：WAN 入方向包 TTL 置 `2`，在 `mangle PREROUTING` 直接丢弃 `TTL=1` 探测包；
+4. **可选一键加固**：封禁 QUIC（UDP 443）、屏蔽 mDNS/SSDP/LLMNR/NetBIOS/WSD 多播泄漏、DNS(53)/NTP(123) 透明劫持、禁止 LAN 直连认证门户、单机并发连接数上限；
+5. **WAN 终端伪装**（`spoof.sh`）：自定义 WAN DHCP Hostname 与消费级合法 OUI 随机 MAC 克隆；
+6. **访客隔离 Wi-Fi**（`guest_wifi.sh`）：一键启停 `192.168.10.0/24` 访客子网，仅通 WAN、禁止互访及访问 LAN；
+7. **64MB 内存看门狗与定时闲时重启**（`watchdog.sh`）：通过 BusyBox `crond` 每 10 分钟巡检低内存释缓存/回收非核心进程，支持可选每周闲时重启；
+8. **一键导出脱敏诊断包**（`diag_export.sh`）：自动剔除密码、学号、长十六进制 `userIndex` 与私钥，便于排障分享。

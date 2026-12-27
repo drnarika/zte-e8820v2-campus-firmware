@@ -51,9 +51,19 @@ def main() -> int:
         check_elf(os.path.join(args.rootfs_dir, "usr", "bin", "ua2f"))
         for req in [
             "usr/lib/ttl-guard/apply.sh",
+            "usr/lib/ttl-guard/spoof.sh",
+            "usr/lib/ttl-guard/guest_wifi.sh",
+            "usr/lib/ttl-guard/watchdog.sh",
+            "usr/lib/ttl-guard/diag_export.sh",
             "etc/init.d/ttl-guard",
             "etc/init.d/eportal-authd",
             "usr/lib/lua/luci/controller/campus_guard.lua",
+            "usr/lib/lua/luci/model/cbi/campus_guard/ops.lua",
+            "usr/bin/wg",
+            "usr/sbin/smartdns",
+            "usr/sbin/nlbwmon",
+            "usr/sbin/ksmbd.mountd",
+            "usr/bin/etherwake",
         ]:
             full = os.path.join(args.rootfs_dir, req)
             if not os.path.exists(full):

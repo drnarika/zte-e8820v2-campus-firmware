@@ -39,6 +39,7 @@ load_uci() {
 		config_get_bool ENABLED main enabled 1
 		config_get WAN_IFACE main wan_iface "wan"
 		config_get OUT_TTL main out_ttl "64"
+		config_get IPID_MODE main ipid_mode "inc"
 		config_get_bool SET_WAN_IN_TTL2 main set_wan_in_ttl2 1
 		config_get_bool DROP_TTL1 main drop_ttl1 1
 		config_get_bool BLOCK_QUIC main block_quic 1
@@ -56,6 +57,7 @@ load_uci() {
 		ENABLED="${ENABLED:-1}"
 		WAN_DEV="${WAN_DEV:-eth1}"
 		OUT_TTL="${OUT_TTL:-64}"
+		IPID_MODE="${IPID_MODE:-inc}"
 		SET_WAN_IN_TTL2="${SET_WAN_IN_TTL2:-1}"
 		DROP_TTL1="${DROP_TTL1:-1}"
 		BLOCK_QUIC="${BLOCK_QUIC:-1}"
@@ -103,6 +105,17 @@ apply_rules() {
 
 	# 1. Normalize outgoing TTL on WAN to uniform host profile (64 or 128)
 	ipt -t mangle -A TTL_GUARD_POST -o "$WAN_DEV" -j TTL --ttl-set "$OUT_TTL"
+
+	# 1b. Optional IPv4 IP-ID anti-NAT-detection mark for kmod-rkp-ipid
+	#     0x10/0x30 -> sequential incrementing IP-ID; 0x30/0x30 -> random IP-ID
+	case "$IPID_MODE" in
+		inc)
+			ipt -t mangle -A TTL_GUARD_POST -o "$WAN_DEV" -j MARK --set-xmark 0x10/0x30
+			;;
+		random)
+			ipt -t mangle -A TTL_GUARD_POST -o "$WAN_DEV" -j MARK --set-xmark 0x30/0x30
+			;;
+	esac
 
 	# 2. Drop TTL=1 traceroute/detection probes arriving from WAN in mangle PREROUTING
 	#    (must run BEFORE TTL=2 rewrite and BEFORE ip_forward decrements TTL 2->1,

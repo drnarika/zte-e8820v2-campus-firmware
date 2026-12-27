@@ -26,4 +26,10 @@ jobs:
           shellcheck -e SC1091,SC2034,SC3043 \
             scripts/assemble_build_tree.sh \
             tests/qemu/run_qemu_e2e.sh \
-            repos/ttl-guard/files/usr/lib/ttl-guard/apply.sh
+            repos/ttl-guard/files/usr/lib/ttl-guard/apply.sh \
+            repos/ttl-guard/files/usr/lib/ttl-guard/spoof.sh \
+            repos/ttl-guard/files/usr/lib/ttl-guard/guest_wifi.sh \
+            repos/ttl-guard/files/usr/lib/ttl-guard/watchdog.sh \
+            repos/ttl-guard/files/usr/lib/ttl-guard/diag_export.sh \
+            repos/immortalwrt-base/files/etc/uci-defaults/99-e8820v2-defaults \
+            repos/immortalwrt-base/files/etc/hotplug.d/net/90-usb-tether

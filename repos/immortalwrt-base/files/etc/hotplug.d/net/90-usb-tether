@@ -1,0 +1,14 @@
+#!/bin/sh
+# Auto-bringup Android USB Tethering (RNDIS / CDC-NCM) backup interface on hotplug.
+
+ACTION="${ACTION:-}"
+INTERFACE="${INTERFACE:-}"
+[ "$ACTION" = "add" ] || exit 0
+case "$INTERFACE" in
+	usb0|rndis0)
+		logger -t usb-tether "Detected Android USB tethering device ($INTERFACE), bringing up usbwan"
+		uci -q set network.usbwan.device="$INTERFACE"
+		uci commit network
+		ifup usbwan >/dev/null 2>&1 || true
+		;;
+esac

@@ -138,3 +138,114 @@ msgstr "处理 443 端口（64MB 内存不建议开启）"
 
 msgid "Rewrite Intranet HTTP Traffic"
 msgstr "改写内网 HTTP 流量"
+
+msgid "Spoof & Ops"
+msgstr "伪装与运维"
+
+msgid "IPID Module (rkp-ipid)"
+msgstr "IP-ID 防检测模块 (rkp-ipid)"
+
+msgid "Android USB Tethering (usbwan)"
+msgstr "安卓 USB 共享应急网 (usbwan)"
+
+msgid "Export Redacted Diagnostics"
+msgstr "导出脱敏诊断包"
+
+msgid "IPv4 IP-ID Anti-Detection (rkp-ipid)"
+msgstr "IPv4 IP-ID 防共享检测 (rkp-ipid)"
+
+msgid "Sequential Incrementing (Recommended)"
+msgstr "顺序递增（推荐，低开销）"
+
+msgid "Random IP-ID (Higher CPU)"
+msgstr "随机 IP-ID（CPU 开销较高）"
+
+msgid "Disabled"
+msgstr "关闭"
+
+msgid "Terminal Spoofing, Guest Wi-Fi & 64MB Ops"
+msgstr "终端伪装、访客 Wi-Fi 与 64MB 运维"
+
+msgid "Mask router identity on campus DHCP, manage isolated Guest Wi-Fi, and keep 64MB RAM healthy."
+msgstr "伪装校园网 DHCP 终端标识、配置隔离访客 Wi-Fi，并通过看门狗保障 64MB 内存长期稳定。"
+
+msgid "WAN Terminal Spoofing"
+msgstr "WAN 终端伪装"
+
+msgid "Enable WAN Hostname / MAC Spoofing"
+msgstr "启用 WAN 主机名与 MAC 伪装"
+
+msgid "Spoofed WAN DHCP Hostname"
+msgstr "伪装的 WAN DHCP 主机名"
+
+msgid "Avoid exposing ImmortalWrt/OpenWrt to campus DHCP servers (e.g. DESKTOP-7K3A9M, iPhone, Mi-14)."
+msgstr "避免向校园网 DHCP 服务器暴露 ImmortalWrt/OpenWrt 字样（如 DESKTOP-7K3A9M、iPhone、Mi-14）。"
+
+msgid "WAN MAC Clone (Leave empty for factory MAC)"
+msgstr "WAN MAC 克隆（留空则使用默认 MAC）"
+
+msgid "Generate Consumer OUI MAC"
+msgstr "生成合法终端 MAC"
+
+msgid "Generate & Fill Random MAC"
+msgstr "一键生成并应用随机终端 MAC"
+
+msgid "Isolated Guest Wi-Fi (192.168.10.0/24)"
+msgstr "访客隔离 Wi-Fi (192.168.10.0/24)"
+
+msgid "Enable Guest Wi-Fi"
+msgstr "启用访客隔离 Wi-Fi"
+
+msgid "Guest SSID"
+msgstr "访客无线名称 (SSID)"
+
+msgid "Guest Wi-Fi Password (WPA2-PSK AES, >= 8 chars)"
+msgstr "访客 Wi-Fi 密码（WPA2-PSK AES，至少 8 位）"
+
+msgid "Enable Wireless Client Isolation"
+msgstr "启用访客客户端相互隔离"
+
+msgid "Wireless Radio"
+msgstr "绑定无线射频"
+
+msgid "64MB RAM Watchdog & Scheduled Idle Reboot"
+msgstr "64MB 内存看门狗与定时闲时重启"
+
+msgid "Enable Low-Memory Watchdog (Every 10 min via cron)"
+msgstr "启用低内存看门狗（每 10 分钟 cron 巡检）"
+
+msgid "Cache-Drop Threshold (MB)"
+msgstr "释放页面缓存阈值 (MB)"
+
+msgid "Critical Daemon-Recycle Threshold (MB)"
+msgstr "紧急回收非核心进程阈值 (MB)"
+
+msgid "Enable Weekly Scheduled Idle Reboot"
+msgstr "启用每周定时闲时重启"
+
+msgid "Reboot Weekday"
+msgstr "重启星期"
+
+msgid "Sunday"
+msgstr "星期日"
+
+msgid "Monday"
+msgstr "星期一"
+
+msgid "Tuesday"
+msgstr "星期二"
+
+msgid "Wednesday"
+msgstr "星期三"
+
+msgid "Thursday"
+msgstr "星期四"
+
+msgid "Friday"
+msgstr "星期五"
+
+msgid "Saturday"
+msgstr "星期六"
+
+msgid "Reboot Hour (0-23)"
+msgstr "重启小时 (0-23)"

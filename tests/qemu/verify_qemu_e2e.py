@@ -224,6 +224,7 @@ sleep 2
 uci set ttl_guard.main.enabled='1'
 uci set ttl_guard.main.wan_iface='wan'
 uci set ttl_guard.main.out_ttl='64'
+uci set ttl_guard.main.ipid_mode='inc'
 uci set ttl_guard.main.set_wan_in_ttl2='1'
 uci set ttl_guard.main.drop_ttl1='1'
 uci commit ttl_guard
@@ -301,9 +302,20 @@ sleep 5
 
     cap_txt = open(pcap_out).read()
     ttls = re.findall(r"ttl (\d+)", cap_txt)
-    print(f"  Captured WAN ICMP TTLs: {ttls}")
+    ipids = [int(x) for x in re.findall(r"\bid (\d+)", cap_txt)]
+    print(f"  Captured WAN ICMP TTLs: {ttls} | IP-IDs: {ipids}")
     assert len(ttls) >= 2, f"Expected captured ICMP packets on {args.wan_dev}, got:\n{cap_txt}"
     assert all(t == "64" for t in ttls), f"Expected all WAN outgoing TTLs to be 64, got {ttls}"
+
+    # Verify rkp-ipid kernel module is loaded and rewrites WAN IP-ID sequentially
+    lsmod_out = con.cmd("lsmod | grep -i rkp_ipid || true")
+    print(f"  rkp-ipid module: {lsmod_out.strip()}")
+    assert "rkp_ipid" in lsmod_out, f"rkp_ipid module not loaded!\n{lsmod_out}"
+    assert len(ipids) >= 3, f"Expected >= 3 IP-IDs in capture, got {ipids}"
+    # Consecutive packets should advance modulo 65536 by small positive steps (1..5)
+    diffs = [((ipids[i + 1] - ipids[i]) & 0xFFFF) for i in range(len(ipids) - 1)]
+    assert all(1 <= d <= 16 for d in diffs), f"IP-IDs not sequentially normalized! ipids={ipids}, diffs={diffs}"
+    print(f"  [PASS] rkp-ipid sequential IP-ID normalization verified on wire (diffs={diffs})")
 
     # Send TTL=1 probe from WAN host to router WAN IP -> must be dropped by TTL_GUARD_PRE in mangle PREROUTING
     subprocess.call(["ping", "-c", "2", "-t", "1", "-W", "1", "198.51.100.10"],
@@ -353,6 +365,7 @@ for path in [
     '/cgi-bin/luci/admin/services/campus_guard/status',
     '/cgi-bin/luci/admin/services/campus_guard/auth',
     '/cgi-bin/luci/admin/services/campus_guard/anti_detect',
+    '/cgi-bin/luci/admin/services/campus_guard/ops',
 ]:
     try:
         resp = op.open('http://192.168.1.1' + path, timeout=10)
@@ -369,8 +382,19 @@ try:
 except urllib.error.HTTPError as e:
     print(f'HTTP ERROR {e.code} on api_status:', e.read().decode('utf-8', errors='replace')[:1200], file=sys.stderr)
     raise
-assert api['auth_running'] is True and api['ua2f_running'] is True and api['ttl_active'] is True, f'API status bad: {api}'
-print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running','ttl_active','mem_avail_mb')})
+assert api['auth_running'] is True and api['ua2f_running'] is True and api['ttl_active'] is True and api['ipid_loaded'] is True, f'API status bad: {api}'
+print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running','ttl_active','ipid_loaded','mem_avail_mb')})
+
+# Verify redacted diagnostic bundle export & consumer OUI MAC generator API
+diag = op.open('http://192.168.1.1/cgi-bin/luci/admin/services/campus_guard/api_diag_export', timeout=15).read().decode('utf-8', errors='replace')
+assert 'Redacted Diagnostic Report' in diag, 'Diagnostic export header missing!'
+assert 'TestPass!2026' not in diag, 'Diagnostic export leaked password!'
+assert '202500000001' not in diag, 'Diagnostic export leaked username!'
+print('  LuCI diag export OK: len=', len(diag))
+
+rmac = json.loads(op.open('http://192.168.1.1/cgi-bin/luci/admin/services/campus_guard/api_randmac', timeout=10).read().decode())
+assert len(rmac.get('mac', '')) == 17 and rmac['mac'].count(':') == 5, f'Invalid randmac: {rmac}'
+print('  LuCI randmac API OK:', rmac['mac'])
 """
     print(run_in_ns(args.lan_ns, ["python3", "-c", luci_script], timeout=30).strip())
 
@@ -402,6 +426,12 @@ print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running
     print(f"  MemTotal={tot_mb:.1f} MiB | MemAvailable={avail_mb:.1f} MiB")
     assert tot_mb <= 66.0, f"QEMU was not constrained to 64MB! MemTotal={tot_mb:.1f} MiB"
     assert avail_mb >= 15.0, f"MemAvailable {avail_mb:.1f} MiB < 15.0 MiB threshold!"
+
+    # Verify extended feature binaries present & ksmbd stays idle/disabled by default on 64MB
+    ext_chk = con.cmd("for b in wg smartdns nlbwmon ksmbd.mountd etherwake; do command -v $b || echo MISSING:$b; done; pidof ksmbd.mountd || echo KSMBD_IDLE")
+    print("  Extended feature pack check:\n", ext_chk)
+    assert "MISSING:" not in ext_chk, f"Missing expected feature binary!\n{ext_chk}"
+    assert "KSMBD_IDLE" in ext_chk, f"ksmbd should remain idle by default on 64MB!\n{ext_chk}"
 
     oom_out = con.cmd("OOM_N=$(dmesg | grep -ciE 'out of memory|oom-killer|invoked oom' || true); echo OOM_COUNT=$OOM_N")
     m_oom = re.search(r"OOM_COUNT=(\d+)", oom_out)

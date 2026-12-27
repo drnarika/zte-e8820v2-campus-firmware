@@ -177,10 +177,26 @@ def step_ttl_guard_rule_order():
     assert 'TTL_GUARD_FWD -i "$WAN_DEV" -m ttl --ttl-eq 1' not in txt, \
         "TTL=1 DROP must NOT be in filter FORWARD (ip_forward decrements TTL 2->1 before filter FORWARD)!"
     assert '-j TTL --ttl-set "$OUT_TTL"' in txt, "Missing outgoing TTL normalization!"
+    assert '-j MARK --set-xmark 0x10/0x30' in txt, "Missing IPID sequential mark rule!"
+    assert '-j MARK --set-xmark 0x30/0x30' in txt, "Missing IPID random mark rule!"
+
+    # Audit rkp-ipid SMP safety
+    ipid_src = open(os.path.join(ROOT, "repos", "rkp-ipid", "src", "rkp-ipid.c"), encoding="utf-8").read()
+    assert "atomic_inc_return" in ipid_src, "rkp-ipid.c must use SMP-safe atomic_inc_return!"
+    assert "NF_IP_PRI_NAT_SRC + 1" in ipid_src, "rkp-ipid.c must hook after NAT_SRC!"
 
     # On POSIX/Linux CI, also run real sh -n and mock iptables trace
     if shutil.which("sh") and platform.system() != "Windows":
-        subprocess.check_call(["sh", "-n", script])
+        for sh_rel in [
+            "repos/ttl-guard/files/usr/lib/ttl-guard/apply.sh",
+            "repos/ttl-guard/files/usr/lib/ttl-guard/spoof.sh",
+            "repos/ttl-guard/files/usr/lib/ttl-guard/guest_wifi.sh",
+            "repos/ttl-guard/files/usr/lib/ttl-guard/watchdog.sh",
+            "repos/ttl-guard/files/usr/lib/ttl-guard/diag_export.sh",
+            "repos/immortalwrt-base/files/etc/uci-defaults/99-e8820v2-defaults",
+            "repos/immortalwrt-base/files/etc/hotplug.d/net/90-usb-tether",
+        ]:
+            subprocess.check_call(["sh", "-n", os.path.join(ROOT, sh_rel)])
         with tempfile.TemporaryDirectory() as td:
             mock_ipt = os.path.join(td, "mock_iptables.sh")
             log_file = os.path.join(td, "ipt.log")
@@ -190,19 +206,20 @@ def step_ttl_guard_rule_order():
             env = os.environ.copy()
             env.update({
                 "IPTABLES_BIN": mock_ipt, "ENABLED": "1", "WAN_DEV": "eth1",
-                "OUT_TTL": "128", "BLOCK_LAN_PORTAL": "1", "PORTAL_IP": "198.51.100.1",
-                "CONNLIMIT_PER_IP": "256",
+                "OUT_TTL": "128", "IPID_MODE": "inc", "BLOCK_LAN_PORTAL": "1",
+                "PORTAL_IP": "198.51.100.1", "CONNLIMIT_PER_IP": "256",
             })
             subprocess.check_call(["sh", script, "apply"], env=env)
             cmds = open(log_file, encoding="utf-8").read()
             assert "-t mangle -A TTL_GUARD_POST -o eth1 -j TTL --ttl-set 128" in cmds
+            assert "-t mangle -A TTL_GUARD_POST -o eth1 -j MARK --set-xmark 0x10/0x30" in cmds
             assert "-t mangle -A TTL_GUARD_PRE -i eth1 -m ttl --ttl-eq 1 -j DROP" in cmds
             assert "-t mangle -A TTL_GUARD_PRE -i eth1 -m ttl --ttl-gt 1 -j TTL --ttl-set 2" in cmds
             assert cmds.index("--ttl-eq 1 -j DROP") < cmds.index("--ttl-gt 1 -j TTL --ttl-set 2")
             assert "-t filter -A TTL_GUARD_FWD -i br-lan -d 198.51.100.1 -j REJECT" in cmds
             print("  [PASS] Mock iptables execution & generated rules verified")
     else:
-        print("  [PASS] Static hook-order audit verified (mock sh run executes in Linux CI)")
+        print("  [PASS] Static hook-order & IPID audit verified (mock sh run executes in Linux CI)")
 
 
 def step_static_syntax():

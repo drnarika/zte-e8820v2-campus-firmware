@@ -3,10 +3,11 @@
 面向 **中兴 ZTE E8820 V2**（`MT7621AT` / `64MB DDR2` / `16MB SPI NOR` / `AC1200`）的极简定制 OpenWrt/ImmortalWrt 21.02.7 固件 Monorepo 工程。
 
 在不硬改内存/闪存、不依赖 U 盘的前提下，稳定实现：
-- **TTL / 防共享加固**（`repos/ttl-guard`）：WAN 出包 TTL 统一（64/128）、WAN 入包 TTL=2、丢弃 TTL=1 探测包、一键关 LAN IPv6 / 封 QUIC / 封多播 / DNS 劫持 / 禁直连门户；
+- **TTL / IP-ID 防共享加固**（`repos/ttl-guard` + `repos/rkp-ipid`）：WAN 出包 TTL 统一（64/128）、SMP 安全 IPv4 IP-ID 顺序递增/随机化、WAN 入包 TTL=2、丢弃 TTL=1 探测包、封 QUIC / 封多播 / DNS & NTP 劫持 / 禁直连门户；
 - **明文 HTTP UA 改写**（`repos/ua2f`）：基于 C 版 `UA2F`（`NFQUEUE`），仅拦截明文 HTTP，跳过 HTTPS 443；
 - **锐捷 ePortal 自动登录与保活**（`repos/eportal-authd`）：零大依赖纯 C 守护进程（~30 KB / <1 MB RAM），支持动态抓重定向 `queryString`、`pageInfo` 拉公钥、锐捷 RSA-1024 加密登录、定时 `getOnlineUserInfo` 保活与指数退避重连；
-- **精简中文 LuCI 管理界面**（`repos/luci-app-campus-guard`）：可视化查看在线状态/日志、一键重登与配置全部防检测开关。
+- **精简中文 LuCI 管理界面与运维套件**（`repos/luci-app-campus-guard`）：实时状态面板、一键导出脱敏诊断包、WAN DHCP 主机名与合法终端 OUI MAC 伪装、访客隔离 Wi-Fi、64MB 内存看门狗与定时闲时重启；
+- **轻量实用扩展包（64MB 精准调优）**：安卓 USB 网络共享应急切网（RNDIS/CDC-NCM `usbwan` 自动热插拔）、SQM QoS（CAKE 防游戏卡顿）、WOL 远程开机 + 内核态 WireGuard 异地回连、SmartDNS（DoH/DoT 防污染与轻量去广告，默认待机）、nlbwmon 流量统计（tmpfs 零闪存磨损）、KSMBD 内核 SMB 共享 + USB 存储/Extroot 就绪（`ext4`/`exfat`/`vfat`/`e2fsprogs`，默认待机）。
 
 > 注意：本项目明确**不包含**多账号多拨（`mwan3`/`macvlan`）与本地透明代理内核（`mihomo`/`sing-box`），以保证 16MB 闪存与 64MB 内存上的长期稳定零 OOM。
 
@@ -17,9 +18,10 @@
 ```text
 .
 ├── repos/
-│   ├── immortalwrt-base/         # ImmortalWrt 21.02.7 底座、E8820V2 DTS、补丁、64MB 裁剪配置
+│   ├── immortalwrt-base/         # ImmortalWrt 21.02.7 底座、E8820V2 DTS、补丁、64MB 裁剪配置与热插拔
 │   ├── ua2f/                     # HTTP UA 改写子仓（跟踪 Zxilly/UA2F 的 OpenWrt 集成）
-│   ├── ttl-guard/                # TTL 改写与防共享 iptables 加固子仓
+│   ├── rkp-ipid/                 # IPv4 IP-ID 防共享检测内核模块子仓（SMP 安全版）
+│   ├── ttl-guard/                # TTL/IPID 防火墙加固、终端伪装、访客 Wi-Fi、看门狗与脱敏诊断
 │   ├── eportal-authd/            # 锐捷 ePortal 纯 C 自动登录与保活守护进程子仓
 │   └── luci-app-campus-guard/    # 精简 LuCI 中文管理界面子仓
 ├── scripts/                      # 构建树组装、固件红线校验、EEPROM 提取、敏感信息扫描

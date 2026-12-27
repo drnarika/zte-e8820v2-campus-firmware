@@ -62,12 +62,13 @@ fi
 # Ensure Monorepo's repos/ua2f takes precedence over upstream feeds/packages/net/ua2f
 ./scripts/feeds uninstall ua2f 2>/dev/null || true
 rm -rf "$WORKDIR/feeds/packages/net/ua2f"
-./scripts/feeds install -p campus -f ua2f ttl-guard eportal-authd luci-app-campus-guard
+./scripts/feeds install -p campus -f ua2f ttl-guard eportal-authd rkp-ipid luci-app-campus-guard
 
-# 3. Copy default uci-defaults overlay files
+# 3. Copy default uci-defaults and hotplug overlay files
 rm -rf "$WORKDIR/files"
 cp -r "$MONOREPO_DIR/repos/immortalwrt-base/files" "$WORKDIR/files"
 chmod +x "$WORKDIR/files/etc/uci-defaults/"* 2>/dev/null || true
+chmod +x "$WORKDIR/files/etc/hotplug.d/net/"* 2>/dev/null || true
 
 # 4. Apply target defconfig
 if [ "$TARGET" = "e8820v2" ]; then

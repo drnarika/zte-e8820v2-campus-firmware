@@ -15,6 +15,12 @@ o:value("64", "64 (Linux / Android / macOS)")
 o:value("128", "128 (Windows)")
 o.default = "64"
 
+o = s:option(ListValue, "ipid_mode", translate("IPv4 IP-ID Anti-Detection (rkp-ipid)"))
+o:value("inc", translate("Sequential Incrementing (Recommended)"))
+o:value("random", translate("Random IP-ID (Higher CPU)"))
+o:value("off", translate("Disabled"))
+o.default = "inc"
+
 o = s:option(Flag, "set_wan_in_ttl2", translate("Set WAN Incoming TTL to 2"))
 o.default = "1"
 o.rmempty = false

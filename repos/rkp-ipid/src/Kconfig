@@ -1,0 +1,6 @@
+config RKP_IPID
+	tristate "Modify IPv4 IP-ID for anti-NAT-detection"
+	depends on NETFILTER && INET
+	help
+	  Rewrite IPv4 header IP-ID field on marked outbound packets
+	  to sequential or random values.
