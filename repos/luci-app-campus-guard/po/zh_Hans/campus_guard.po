@@ -1,0 +1,140 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Campus Guard"
+msgstr "校园网防护"
+
+msgid "Status"
+msgstr "运行状态"
+
+msgid "Ruijie Auth"
+msgstr "锐捷认证"
+
+msgid "TTL & UA Guard"
+msgstr "TTL 与 UA 防检测"
+
+msgid "Campus Guard Status"
+msgstr "校园网防护状态"
+
+msgid "Live Runtime Overview"
+msgstr "实时运行概览"
+
+msgid "Ruijie ePortal Daemon"
+msgstr "锐捷自动认证进程"
+
+msgid "Detected Portal / WAN IP"
+msgstr "门户地址 / WAN IP"
+
+msgid "TTL Guard Firewall"
+msgstr "TTL 防火墙规则"
+
+msgid "UA2F Rewriter"
+msgstr "UA2F 改写进程"
+
+msgid "Available RAM"
+msgstr "当前可用内存"
+
+msgid "Relogin Now"
+msgstr "立即重登"
+
+msgid "Logout"
+msgstr "下线"
+
+msgid "Recent Logs"
+msgstr "近期日志"
+
+msgid "Ruijie ePortal Auto-Login"
+msgstr "锐捷 ePortal 自动认证"
+
+msgid "Account & Portal Settings"
+msgstr "账号与门户设置"
+
+msgid "Enable Auto-Login"
+msgstr "启用自动认证"
+
+msgid "Username / Student ID"
+msgstr "账号 / 学号"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "ISP / Service Name"
+msgstr "运营商 / 服务名"
+
+msgid "Portal Base URL (Optional)"
+msgstr "门户地址（可选）"
+
+msgid "Connectivity Probe URL"
+msgstr "连通性探测地址"
+
+msgid "Spoofed User-Agent"
+msgstr "伪装 User-Agent"
+
+msgid "Password RSA Encryption"
+msgstr "密码 RSA 加密模式"
+
+msgid "Double URL-Encode Form Fields"
+msgstr "表单双重 URL 编码"
+
+msgid "Keepalive Interval (seconds)"
+msgstr "保活检测间隔（秒）"
+
+msgid "TTL & Anti-Detection Guard"
+msgstr "TTL 与防共享检测加固"
+
+msgid "TTL & Firewall Hardening"
+msgstr "TTL 与防火墙加固"
+
+msgid "Enable TTL Guard"
+msgstr "启用 TTL 防检测"
+
+msgid "Outgoing WAN TTL"
+msgstr "WAN 出包固定 TTL"
+
+msgid "Set WAN Incoming TTL to 2"
+msgstr "WAN 入包 TTL 置 2"
+
+msgid "Drop Incoming TTL=1 Probes"
+msgstr "丢弃入向 TTL=1 探测包"
+
+msgid "Block QUIC (UDP 443)"
+msgstr "封禁 QUIC (UDP 443)"
+
+msgid "Block Multicast/Broadcast Leaks"
+msgstr "屏蔽多播与广播泄漏"
+
+msgid "Hijack LAN DNS (Port 53) to Router"
+msgstr "劫持局域网 DNS (53) 到路由器"
+
+msgid "Hijack LAN NTP (Port 123) to Router"
+msgstr "劫持局域网 NTP (123) 到路由器"
+
+msgid "Block LAN Direct Access to Portal IP"
+msgstr "禁止局域网设备直连认证门户"
+
+msgid "Portal IP to Isolate"
+msgstr "需隔离的门户 IP"
+
+msgid "Per-Device TCP Connection Limit (0 = off)"
+msgstr "单设备 TCP 并发连接上限（0 关闭）"
+
+msgid "HTTP User-Agent Rewriting (UA2F)"
+msgstr "明文 HTTP User-Agent 改写 (UA2F)"
+
+msgid "UA2F Service"
+msgstr "UA2F 服务"
+
+msgid "Enable UA2F"
+msgstr "启用 UA2F"
+
+msgid "UA2F Firewall Scope"
+msgstr "UA2F 拦截范围"
+
+msgid "Manage Firewall Rules Automatically"
+msgstr "自动管理防火墙规则"
+
+msgid "Inspect Port 443 (Not recommended on 64MB)"
+msgstr "处理 443 端口（64MB 内存不建议开启）"
+
+msgid "Rewrite Intranet HTTP Traffic"
+msgstr "改写内网 HTTP 流量"

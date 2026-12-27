@@ -1,0 +1,43 @@
+<%+header%>
+<h2><%:Campus Guard Status%></h2>
+<div class="cbi-map">
+  <fieldset class="cbi-section">
+    <legend><%:Live Runtime Overview%></legend>
+    <table class="table">
+      <tr class="tr"><td class="td left" style="width:30%"><%:Ruijie ePortal Daemon%></td><td class="td left" id="cg-auth">-</td></tr>
+      <tr class="tr"><td class="td left"><%:Detected Portal / WAN IP%></td><td class="td left" id="cg-portal">-</td></tr>
+      <tr class="tr"><td class="td left"><%:TTL Guard Firewall%></td><td class="td left" id="cg-ttl">-</td></tr>
+      <tr class="tr"><td class="td left"><%:UA2F Rewriter%></td><td class="td left" id="cg-ua2f">-</td></tr>
+      <tr class="tr"><td class="td left"><%:Available RAM%></td><td class="td left" id="cg-mem">-</td></tr>
+    </table>
+    <div style="margin-top:12px;">
+      <button class="btn cbi-button cbi-button-apply" onclick="cgAction('api_relogin')"><%:Relogin Now%></button>
+      <button class="btn cbi-button cbi-button-reset" onclick="cgAction('api_logout')"><%:Logout%></button>
+    </div>
+  </fieldset>
+  <fieldset class="cbi-section">
+    <legend><%:Recent Logs%></legend>
+    <pre id="cg-logs" style="max-height:240px;overflow:auto;font-size:12px;">Loading...</pre>
+  </fieldset>
+</div>
+<script type="text/javascript">
+function cgRefresh() {
+  XHR.get('<%=luci.dispatcher.build_url("admin", "services", "campus_guard", "api_status")%>', null, function(x, d) {
+    if (!d) return;
+    var a = d.auth || {};
+    document.getElementById('cg-auth').innerText = (d.auth_running ? 'RUNNING' : 'STOPPED') + ' | ' + (a.state || 'UNKNOWN') + (a.message ? ' (' + a.message + ')' : '');
+    document.getElementById('cg-portal').innerText = (a.portal_url || '-') + ' / ' + (a.wan_ip || '-');
+    document.getElementById('cg-ttl').innerText = d.ttl_active ? 'ACTIVE' : 'INACTIVE';
+    document.getElementById('cg-ua2f').innerText = d.ua2f_running ? 'RUNNING' : 'STOPPED';
+    document.getElementById('cg-mem').innerText = (d.mem_avail_mb || 0) + ' MB';
+    document.getElementById('cg-logs').innerText = d.logs || '(no logs yet)';
+  });
+}
+function cgAction(ep) {
+  var base = '<%=luci.dispatcher.build_url("admin", "services", "campus_guard")%>';
+  XHR.get(base + '/' + ep, null, function() { setTimeout(cgRefresh, 800); });
+}
+cgRefresh();
+setInterval(cgRefresh, 5000);
+</script>
+<%+footer%>

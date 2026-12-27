@@ -1,0 +1,74 @@
+#!/bin/sh /etc/rc.common
+
+START=98
+STOP=10
+USE_PROCD=1
+
+CONF_FILE="/var/etc/eportal-authd.conf"
+STATUS_FILE="/var/run/eportal-authd.status"
+
+generate_conf() {
+	local enabled username password service portal_url probe_url user_agent
+	local encrypt_mode double_encode check_interval min_backoff max_backoff http_timeout
+
+	config_load eportal_auth
+	config_get_bool enabled main enabled 0
+	[ "$enabled" = "1" ] || return 1
+
+	config_get username main username ""
+	config_get password main password ""
+	config_get service main service ""
+	config_get portal_url main portal_url ""
+	config_get probe_url main probe_url "http://connect.rom.miui.com/generate_204"
+	config_get user_agent main user_agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	config_get encrypt_mode main encrypt_mode "auto"
+	config_get double_encode main double_encode "1"
+	config_get check_interval main check_interval "45"
+	config_get min_backoff main min_backoff "4"
+	config_get max_backoff main max_backoff "300"
+	config_get http_timeout main http_timeout "6"
+
+	mkdir -p /var/etc
+	umask 077
+	cat << EOF > "$CONF_FILE"
+enabled=$enabled
+username=$username
+password=$password
+service=$service
+portal_url=$portal_url
+probe_url=$probe_url
+user_agent=$user_agent
+encrypt_mode=$encrypt_mode
+double_encode=$double_encode
+check_interval=$check_interval
+min_backoff=$min_backoff
+max_backoff=$max_backoff
+http_timeout=$http_timeout
+status_file=$STATUS_FILE
+EOF
+	return 0
+}
+
+start_service() {
+	generate_conf || return 0
+	procd_open_instance
+	procd_set_param command /usr/sbin/eportal-authd --config "$CONF_FILE"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param file /etc/config/eportal_auth
+	procd_close_instance
+}
+
+stop_service() {
+	rm -f "$CONF_FILE"
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "eportal_auth"
+}

@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""
+Loop 3 automated E2E verifier against a live 64MB QEMU mipsel OpenWrt instance.
+Asserts all 5 hard requirements:
+  1. 64MB RAM headroom >= 15 MB & 0 OOM events in dmesg
+  2. Real wire TTL normalization (64 and 128) + WAN incoming TTL=1 probe dropped
+  3. Real wire UA2F HTTP User-Agent rewriting + port 443 pass-through
+  4. Real MIPS32 eportal-authd auto-login + kick-offline auto-recovery
+  5. Real LuCI HTTP login + Campus Guard status/config/API smoke test
+"""
+import argparse
+import http.cookiejar
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+
+class SerialConsole:
+    def __init__(self, host: str, port: int):
+        self.sock = None
+        for _ in range(40):
+            try:
+                s = socket.create_connection((host, port), timeout=3)
+                s.settimeout(0.5)
+                self.sock = s
+                return
+            except OSError:
+                time.sleep(0.5)
+        raise RuntimeError("Could not connect to QEMU serial console")
+
+    def drain(self, sec: float = 0.5) -> str:
+        end = time.time() + sec
+        buf = bytearray()
+        while time.time() < end:
+            try:
+                chunk = self.sock.recv(4096)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+            except socket.timeout:
+                pass
+        return buf.decode("utf-8", errors="replace")
+
+    def wait_boot(self, timeout: int = 120):
+        print("[e2e] Waiting for OpenWrt 21.02.7 (64MB QEMU) boot...")
+        end = time.time() + timeout
+        acc = ""
+        while time.time() < end:
+            acc += self.drain(1.0)
+            self.sock.sendall(b"\n")
+            if "root@ImmortalWrt" in acc or "root@OpenWrt" in acc or "Please press Enter to activate this console" in acc:
+                self.sock.sendall(b"\n")
+                time.sleep(1.0)
+                self.drain(0.5)
+                out = self.cmd("uname -a", timeout=10)
+                if "Linux" in out:
+                    print(f"[e2e] Boot complete: {out.strip()}")
+                    return
+        raise TimeoutError(f"QEMU failed to reach shell within {timeout}s:\n{acc[-1200:]}")
+
+    def cmd(self, command: str, timeout: int = 20) -> str:
+        marker = f"__DONE_{int(time.time() * 1000) % 1000000}__"
+        self.drain(0.1)
+        self.sock.sendall(f"{command}; echo {marker}:$?\n".encode("utf-8"))
+        end = time.time() + timeout
+        buf = ""
+        while time.time() < end:
+            buf += self.drain(0.3)
+            if f"{marker}:" in buf:
+                break
+        if f"{marker}:" not in buf:
+            raise TimeoutError(f"Command timed out: {command}\nPartial output:\n{buf[-600:]}")
+        # Clean echo and marker
+        lines = buf.splitlines()
+        out_lines = []
+        for ln in lines:
+            if marker in ln:
+                break
+            out_lines.append(ln)
+        if out_lines and command.strip()[:20] in out_lines[0]:
+            out_lines = out_lines[1:]
+        return "\n".join(out_lines)
+
+
+def start_tcp_echo_443(bind_ip: str):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((bind_ip, 443))
+    srv.listen(8)
+
+    def loop():
+        while True:
+            try:
+                conn, _ = srv.accept()
+                data = conn.recv(256)
+                conn.sendall(b"TLS_PASSTHROUGH_OK:" + data)
+                conn.close()
+            except OSError:
+                break
+
+    threading.Thread(target=loop, daemon=True).start()
+    return srv
+
+
+def run_in_ns(ns: str, cmd: list[str], timeout: int = 15) -> str:
+    return subprocess.check_output(["ip", "netns", "exec", ns] + cmd, text=True, timeout=timeout)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial-port", type=int, required=True)
+    ap.add_argument("--wan-ip", required=True)
+    ap.add_argument("--wan-port", type=int, required=True)
+    ap.add_argument("--wan-dev", required=True)
+    ap.add_argument("--lan-ns", required=True)
+    ap.add_argument("--tmpdir", required=True)
+    args = ap.parse_args()
+
+    tcp443 = start_tcp_echo_443(args.wan_ip)
+    con = SerialConsole("127.0.0.1", args.serial_port)
+    con.wait_boot(timeout=150)
+
+    # Configure static WAN on eth1 (198.51.100.10/24 gw 198.51.100.1) & LAN on br-lan (192.168.1.1/24)
+    print("\n=== [Loop 3.0] Configuring QEMU Router LAN/WAN & Starting Services ===")
+    setup_script = f"""
+uci set network.wan=interface
+uci set network.wan.ifname='eth1'
+uci set network.wan.proto='static'
+uci set network.wan.ipaddr='198.51.100.10'
+uci set network.wan.netmask='255.255.255.0'
+uci set network.wan.gateway='{args.wan_ip}'
+uci set network.wan.dns='{args.wan_ip}'
+uci commit network
+/etc/init.d/network reload
+sleep 3
+uci set ttl_guard.main.enabled='1'
+uci set ttl_guard.main.wan_iface='wan'
+uci set ttl_guard.main.out_ttl='64'
+uci set ttl_guard.main.set_wan_in_ttl2='1'
+uci set ttl_guard.main.drop_ttl1='1'
+uci commit ttl_guard
+/etc/init.d/ttl-guard restart
+uci set ua2f.enabled.enabled='1'
+uci set ua2f.firewall.handle_fw='1'
+uci set ua2f.firewall.handle_tls='0'
+uci set ua2f.firewall.handle_intranet='1'
+uci commit ua2f
+/etc/init.d/ua2f restart
+uci set eportal_auth.main.enabled='1'
+uci set eportal_auth.main.username='202500000001'
+uci set eportal_auth.main.password='TestPass!2026'
+uci set eportal_auth.main.service='电信'
+uci set eportal_auth.main.probe_url='http://{args.wan_ip}:{args.wan_port}/generate_204'
+uci set eportal_auth.main.user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) CampusGuardQEMU/1.0'
+uci set eportal_auth.main.check_interval='2'
+uci set eportal_auth.main.min_backoff='1'
+uci commit eportal_auth
+/etc/init.d/eportal-authd restart
+sleep 4
+"""
+    con.cmd(setup_script.strip(), timeout=40)
+
+    # ---------- TEST 1: ePortal Auto-Login + Kick Auto-Recovery ----------
+    print("\n=== [Loop 3.1] Verifying MIPS32 eportal-authd Auto-Login & Auto-Recovery ===")
+    status_raw = con.cmd("cat /var/run/eportal-authd.status")
+    print("  Router status:", status_raw.strip())
+    st_json = json.loads(status_raw.strip())
+    assert st_json["state"] == "ONLINE", f"Expected ONLINE, got {st_json}"
+
+    stats = json.loads(urllib.request.urlopen(f"http://{args.wan_ip}:{args.wan_port}/__admin/stats").read().decode())
+    assert stats["online"] is True and stats["login_count"] >= 1
+    assert "CampusGuardQEMU/1.0" in stats["last_login_ua"]
+    print(f"  [PASS] Auto-login verified (logins={stats['login_count']}, ua={stats['last_login_ua']})")
+
+    # Kick client offline and verify automatic relogin within 8s
+    urllib.request.urlopen(urllib.request.Request(f"http://{args.wan_ip}:{args.wan_port}/__admin/kick", data=b""))
+    recovered = False
+    for _ in range(12):
+        time.sleep(1.0)
+        stats2 = json.loads(urllib.request.urlopen(f"http://{args.wan_ip}:{args.wan_port}/__admin/stats").read().decode())
+        if stats2["online"] and stats2["login_count"] > stats["login_count"]:
+            recovered = True
+            print(f"  [PASS] Auto-relogin after kick verified (logins={stats2['login_count']})")
+            break
+    assert recovered, "eportal-authd failed to auto-relogin after mock portal kick!"
+
+    # ---------- TEST 2: Real Wire TTL Normalization & TTL=1 Drop ----------
+    print("\n=== [Loop 3.2] Verifying Real Wire TTL=64 Normalization & TTL=1 Probe Drop ===")
+    pcap_out = os.path.join(args.tmpdir, "ttl_cap.txt")
+    tcpdump_proc = subprocess.Popen(
+        ["tcpdump", "-i", args.wan_dev, "-nn", "-v", "-l", "icmp and dst host " + args.wan_ip],
+        stdout=open(pcap_out, "w"), stderr=subprocess.DEVNULL,
+    )
+    time.sleep(0.6)
+    # Send ping from LAN client with unusual TTL=128 and TTL=37; router must normalize both to 64
+    run_in_ns(args.lan_ns, ["ping", "-c", "2", "-t", "128", "-W", "2", args.wan_ip])
+    run_in_ns(args.lan_ns, ["ping", "-c", "2", "-t", "37", "-W", "2", args.wan_ip])
+    time.sleep(0.5)
+    tcpdump_proc.terminate()
+    tcpdump_proc.wait(timeout=5)
+
+    cap_txt = open(pcap_out).read()
+    ttls = re.findall(r"ttl (\d+)", cap_txt)
+    print(f"  Captured WAN ICMP TTLs: {ttls}")
+    assert len(ttls) >= 2, f"Expected captured ICMP packets on {args.wan_dev}, got:\n{cap_txt}"
+    assert all(t == "64" for t in ttls), f"Expected all WAN outgoing TTLs to be 64, got {ttls}"
+
+    # Send TTL=1 probe from WAN host to router WAN IP -> must be dropped by TTL_GUARD_IN
+    subprocess.call(["ping", "-c", "2", "-t", "1", "-W", "1", "198.51.100.10"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    in_counters = con.cmd("iptables -t filter -L TTL_GUARD_IN -v -n")
+    print("  TTL_GUARD_IN counters:\n", in_counters)
+    drop_match = re.search(r"^\s*(\d+)\s+\d+\s+DROP\s+.*TTL match TTL == 1", in_counters, re.M)
+    assert drop_match and int(drop_match.group(1)) >= 1, f"TTL=1 drop counter did not increment!\n{in_counters}"
+    print(f"  [PASS] Outgoing TTL=64 normalized & incoming TTL=1 dropped (pkts={drop_match.group(1)})")
+
+    # ---------- TEST 3: Real Wire UA2F HTTP Rewriting + Port 443 Pass-through ----------
+    print("\n=== [Loop 3.3] Verifying Real Wire UA2F HTTP Rewriting & Port 443 Pass-through ===")
+    ua_orig = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15"
+    echo_resp = run_in_ns(
+        args.lan_ns,
+        ["python3", "-c",
+         f"import urllib.request; req=urllib.request.Request('http://{args.wan_ip}:{args.wan_port}/echo', headers={{'User-Agent':'{ua_orig}'}}); print(urllib.request.urlopen(req, timeout=5).read().decode())"]
+    ).strip()
+    echo_json = json.loads(echo_resp)
+    recv_ua = echo_json["user_agent"]
+    print(f"  Sent UA    : {ua_orig}")
+    print(f"  Received UA: {recv_ua}")
+    assert "iPhone" not in recv_ua and "Mac OS X" not in recv_ua, f"UA2F did NOT rewrite User-Agent! Got: {recv_ua}"
+    assert len(recv_ua) == len(ua_orig) and set(recv_ua) <= {"F", " "}, f"Unexpected rewritten UA: {recv_ua}"
+
+    # Verify port 443 passes through untouched
+    tls_test = run_in_ns(
+        args.lan_ns,
+        ["python3", "-c",
+         f"import socket; s=socket.create_connection(('{args.wan_ip}', 443), timeout=5); s.sendall(b'CLIENTHELLO'); print(s.recv(64).decode()); s.close()"]
+    ).strip()
+    assert tls_test == "TLS_PASSTHROUGH_OK:CLIENTHELLO", f"Port 443 broken: {tls_test}"
+    print("  [PASS] UA2F rewrote cleartext HTTP UA to F-string & port 443 passed through intact")
+
+    # ---------- TEST 4: LuCI Web UI & Campus Guard Smoke Test + Hot-Reload ----------
+    print("\n=== [Loop 3.4] Verifying LuCI Login, Campus Guard Pages & Hot-Reload ===")
+    luci_script = """
+import http.cookiejar, json, urllib.parse, urllib.request
+cj = http.cookiejar.CookieJar()
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+# Default OpenWrt root has empty password; login to LuCI
+data = urllib.parse.urlencode({'luci_username': 'root', 'luci_password': ''}).encode()
+r = op.open('http://192.168.1.1/cgi-bin/luci/', data=data, timeout=10)
+assert r.status == 200, f'Login status {r.status}'
+
+for path in [
+    '/cgi-bin/luci/admin/services/campus_guard/status',
+    '/cgi-bin/luci/admin/services/campus_guard/auth',
+    '/cgi-bin/luci/admin/services/campus_guard/anti_detect',
+]:
+    resp = op.open('http://192.168.1.1' + path, timeout=10)
+    body = resp.read().decode('utf-8', errors='replace')
+    assert resp.status == 200, f'{path} HTTP {resp.status}'
+    assert 'Traceback' not in body and 'stack traceback' not in body, f'Lua error on {path}'
+    print('  LuCI page OK:', path, 'len=', len(body))
+
+api = json.loads(op.open('http://192.168.1.1/cgi-bin/luci/admin/services/campus_guard/api_status', timeout=10).read().decode())
+assert api['auth_running'] is True and api['ua2f_running'] is True and api['ttl_active'] is True, f'API status bad: {api}'
+print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running','ttl_active','mem_avail_mb')})
+"""
+    print(run_in_ns(args.lan_ns, ["python3", "-c", luci_script], timeout=30).strip())
+
+    # Test hot-reloading TTL from 64 -> 128
+    con.cmd("uci set ttl_guard.main.out_ttl='128' && uci commit ttl_guard && /etc/init.d/ttl-guard reload")
+    pcap_128 = os.path.join(args.tmpdir, "ttl_128.txt")
+    tp2 = subprocess.Popen(
+        ["tcpdump", "-i", args.wan_dev, "-nn", "-v", "-l", "icmp and dst host " + args.wan_ip],
+        stdout=open(pcap_128, "w"), stderr=subprocess.DEVNULL,
+    )
+    time.sleep(0.5)
+    run_in_ns(args.lan_ns, ["ping", "-c", "2", "-t", "64", "-W", "2", args.wan_ip])
+    time.sleep(0.5)
+    tp2.terminate()
+    tp2.wait(timeout=5)
+    ttls128 = re.findall(r"ttl (\d+)", open(pcap_128).read())
+    assert len(ttls128) >= 1 and all(t == "128" for t in ttls128), f"Expected TTL=128 after reload, got {ttls128}"
+    print(f"  [PASS] Hot-reload TTL=128 verified on wire ({ttls128})")
+
+    # ---------- TEST 5: Strict 64MB RAM Headroom & Zero OOM Assertion ----------
+    print("\n=== [Loop 3.5] Verifying 64MB RAM Headroom (>= 15 MB) & Zero OOM ===")
+    meminfo = con.cmd("cat /proc/meminfo | head -n 6")
+    print(meminfo)
+    m_tot = re.search(r"MemTotal:\s+(\d+)\s+kB", meminfo)
+    m_avail = re.search(r"MemAvailable:\s+(\d+)\s+kB", meminfo)
+    assert m_tot and m_avail
+    tot_mb = int(m_tot.group(1)) / 1024.0
+    avail_mb = int(m_avail.group(1)) / 1024.0
+    print(f"  MemTotal={tot_mb:.1f} MiB | MemAvailable={avail_mb:.1f} MiB")
+    assert tot_mb <= 66.0, f"QEMU was not constrained to 64MB! MemTotal={tot_mb:.1f} MiB"
+    assert avail_mb >= 15.0, f"MemAvailable {avail_mb:.1f} MiB < 15.0 MiB threshold!"
+
+    oom_check = con.cmd("dmesg | grep -iE 'out of memory|oom-killer|invoked oom' || true").strip()
+    assert oom_check == "", f"OOM detected in dmesg!\n{oom_check}"
+    print("  [PASS] 64MB RAM headroom & 0-OOM assertion PASSED")
+
+    tcp443.close()
+    print("\n========================================================")
+    print("ALL LOOP 3 (64MB QEMU E2E) ASSERTIONS PASSED!")
+    print("========================================================")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

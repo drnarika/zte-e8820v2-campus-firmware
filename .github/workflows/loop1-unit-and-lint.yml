@@ -1,0 +1,29 @@
+name: Loop 1 - Unit, Mock ePortal, Lint & Privacy Audit
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  loop1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Monorepo
+        uses: actions/checkout@v4
+
+      - name: Install Host Test & Lint Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc shellcheck lua5.1
+
+      - name: Run Loop 1 Verification Suite
+        run: python3 scripts/run_loop1.py
+
+      - name: ShellCheck All Shell Scripts
+        run: |
+          shellcheck -e SC1091,SC2034,SC3043 \
+            scripts/assemble_build_tree.sh \
+            tests/qemu/run_qemu_e2e.sh \
+            repos/ttl-guard/files/usr/lib/ttl-guard/apply.sh

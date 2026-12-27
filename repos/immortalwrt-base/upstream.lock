@@ -1,0 +1,3 @@
+UPSTREAM_REPO=https://github.com/immortalwrt/immortalwrt.git
+UPSTREAM_TAG=v21.02.7
+UPSTREAM_COMMIT=a1774a37c154deb1198e79ed8e03c873d8520098

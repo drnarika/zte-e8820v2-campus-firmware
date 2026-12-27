@@ -1,0 +1,41 @@
+# Build outputs & upstream workdirs
+build/
+out/
+dist/
+upstream/
+immortalwrt/
+*.bin
+*.img
+*.ipk
+*.o
+*.a
+*.so
+*.exe
+*.out
+
+# Firmware backups & radio calibration (NEVER commit device-specific dumps!)
+whole.bin
+eeprom.bin
+*breed*.bin
+*.pcap
+*.pcapng
+
+# Secrets & local configs (NEVER commit credentials!)
+.env
+.env.*
+config.py
+*.local
+*.secret
+secrets/
+
+# Python / CMake / IDE
+__pycache__/
+*.py[cod]
+.pytest_cache/
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+.vscode/
+.idea/
+*.swp
+*.log

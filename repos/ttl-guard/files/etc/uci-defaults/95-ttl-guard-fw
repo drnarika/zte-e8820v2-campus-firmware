@@ -1,0 +1,10 @@
+#!/bin/sh
+uci -q delete firewall.ttl_guard
+uci -q batch << 'EOF'
+set firewall.ttl_guard=include
+set firewall.ttl_guard.type=script
+set firewall.ttl_guard.path=/usr/lib/ttl-guard/apply.sh
+set firewall.ttl_guard.reload=1
+EOF
+uci -q commit firewall
+exit 0

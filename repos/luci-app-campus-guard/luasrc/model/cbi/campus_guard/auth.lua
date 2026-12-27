@@ -1,0 +1,55 @@
+local sys = require "luci.sys"
+
+m = Map("eportal_auth", _("Ruijie ePortal Auto-Login"),
+	_("Automatic login and keepalive daemon for Ruijie ePortal campus networks."))
+
+s = m:section(NamedSection, "main", "eportal", _("Account & Portal Settings"))
+s.anonymous = false
+s.addremove = false
+
+o = s:option(Flag, "enabled", _("Enable Auto-Login"))
+o.rmempty = false
+
+o = s:option(Value, "username", _("Username / Student ID"))
+o.rmempty = true
+
+o = s:option(Value, "password", _("Password"))
+o.password = true
+o.rmempty = true
+
+o = s:option(Value, "service", _("ISP / Service Name"),
+	_("Match your portal's service name (leave empty if default service is used)."))
+o.rmempty = true
+
+o = s:option(Value, "portal_url", _("Portal Base URL (Optional)"),
+	_("Auto-detected from captive redirect if left blank, e.g. http://10.0.0.1"))
+o.rmempty = true
+
+o = s:option(Value, "probe_url", _("Connectivity Probe URL"))
+o.default = "http://connect.rom.miui.com/generate_204"
+o.rmempty = false
+
+o = s:option(Value, "user_agent", _("Spoofed User-Agent"),
+	_("Keep consistent with your UA Guard profile."))
+o.default = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+o = s:option(ListValue, "encrypt_mode", _("Password RSA Encryption"))
+o:value("auto", _("Auto (Detect from pageInfo)"))
+o:value("always", _("Always RSA-1024"))
+o:value("never", _("Plaintext (No encryption)"))
+o.default = "auto"
+
+o = s:option(Flag, "double_encode", _("Double URL-Encode Form Fields"),
+	_("Required by Ruijie login_bch.js portals."))
+o.default = "1"
+o.rmempty = false
+
+o = s:option(Value, "check_interval", _("Keepalive Interval (seconds)"))
+o.datatype = "range(10,600)"
+o.default = "45"
+
+function m.on_after_commit(self)
+	sys.call("/etc/init.d/eportal-authd restart >/dev/null 2>&1")
+end
+
+return m
