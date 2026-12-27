@@ -403,9 +403,10 @@ print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running
     assert tot_mb <= 66.0, f"QEMU was not constrained to 64MB! MemTotal={tot_mb:.1f} MiB"
     assert avail_mb >= 15.0, f"MemAvailable {avail_mb:.1f} MiB < 15.0 MiB threshold!"
 
-    oom_check = con.cmd("dmesg | grep -iE 'out of memory|oom-killer|invoked oom' || true").strip()
-    assert oom_check == "", f"OOM detected in dmesg!\n{oom_check}"
-    print("  [PASS] 64MB RAM headroom & 0-OOM assertion PASSED")
+    oom_out = con.cmd("OOM_N=$(dmesg | grep -ciE 'out of memory|oom-killer|invoked oom' || true); echo OOM_COUNT=$OOM_N")
+    m_oom = re.search(r"OOM_COUNT=(\d+)", oom_out)
+    assert m_oom and int(m_oom.group(1)) == 0, f"OOM detected in dmesg!\n{oom_out}"
+    print("  [PASS] 64MB RAM headroom & 0-OOM assertion PASSED (OOM_COUNT=0)")
 
     tcp443.close()
     print("\n========================================================")
