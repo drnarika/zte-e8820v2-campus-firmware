@@ -125,7 +125,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            qemu-system-mips tcpdump iproute2 iputils-ping file
+            qemu-system-mips qemu-system-data tcpdump iproute2 iputils-ping file
 
       - name: Download Malta/LE Image (Current Run)
         if: ${{ inputs.reuse_malta_run_id == '' }}

@@ -85,7 +85,7 @@ MOCK_PID=$!
 
 # 4. Boot QEMU mipsel with STRICT 64MB RAM, exposing serial over TCP localhost:4444
 qemu-system-mipsel \
-    -M malta -cpu 24Kc -m 64 -nographic \
+    -M malta -cpu 24Kc -m 64 -nographic -vga none \
     -kernel "$KERNEL" \
     -drive "file=$ROOTFS,format=raw,if=ide" \
     -append "root=/dev/sda rootwait console=ttyS0,115200" \
