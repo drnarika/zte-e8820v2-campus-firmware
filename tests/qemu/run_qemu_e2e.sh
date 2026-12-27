@@ -91,9 +91,9 @@ qemu-system-mipsel \
     -append "root=/dev/sda rootwait console=ttyS0,115200" \
     -serial "tcp:127.0.0.1:4444,server,nowait" \
     -netdev "tap,id=netlan,ifname=tap_lan,script=no,downscript=no" \
-    -device "pcnet,netdev=netlan,mac=52:54:00:12:34:01" \
+    -device "pcnet,netdev=netlan,mac=52:54:00:12:34:01,romfile=" \
     -netdev "tap,id=netwan,ifname=tap_wan,script=no,downscript=no" \
-    -device "pcnet,netdev=netwan,mac=52:54:00:12:34:02" \
+    -device "pcnet,netdev=netwan,mac=52:54:00:12:34:02,romfile=" \
     >"$TMPDIR/qemu.log" 2>&1 &
 QEMU_PID=$!
 
