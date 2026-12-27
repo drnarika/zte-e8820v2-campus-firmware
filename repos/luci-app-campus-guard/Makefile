@@ -6,7 +6,7 @@ PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 
 LUCI_TITLE:=LuCI support for Campus Guard (Ruijie ePortal + TTL + UA2F)
-LUCI_DEPENDS:=+luci-base +eportal-authd +ttl-guard +ua2f
+LUCI_DEPENDS:=+luci-base +luci-compat +eportal-authd +ttl-guard +ua2f
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk

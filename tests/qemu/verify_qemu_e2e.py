@@ -100,7 +100,7 @@ class SerialConsole:
             if not skipped_echo and cmd_first and (cleaned.strip() == cmd_first or cleaned.strip().endswith(cmd_first)):
                 skipped_echo = True
                 continue
-            if "__DONE" in cleaned:
+            if "_DONE" in cleaned:
                 continue
             out_lines.append(cleaned)
         return "\n".join(out_lines).strip()
@@ -341,7 +341,7 @@ sleep 5
     # ---------- TEST 4: LuCI Web UI & Campus Guard Smoke Test + Hot-Reload ----------
     print("\n=== [Loop 3.4] Verifying LuCI Login, Campus Guard Pages & Hot-Reload ===")
     luci_script = """
-import http.cookiejar, json, urllib.parse, urllib.request
+import http.cookiejar, json, sys, urllib.error, urllib.parse, urllib.request
 cj = http.cookiejar.CookieJar()
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
 # Default OpenWrt root has empty password; login to LuCI
@@ -354,13 +354,21 @@ for path in [
     '/cgi-bin/luci/admin/services/campus_guard/auth',
     '/cgi-bin/luci/admin/services/campus_guard/anti_detect',
 ]:
-    resp = op.open('http://192.168.1.1' + path, timeout=10)
+    try:
+        resp = op.open('http://192.168.1.1' + path, timeout=10)
+    except urllib.error.HTTPError as e:
+        print(f'HTTP ERROR {e.code} on {path}:', e.read().decode('utf-8', errors='replace')[:1200], file=sys.stderr)
+        raise
     body = resp.read().decode('utf-8', errors='replace')
     assert resp.status == 200, f'{path} HTTP {resp.status}'
     assert 'Traceback' not in body and 'stack traceback' not in body, f'Lua error on {path}'
     print('  LuCI page OK:', path, 'len=', len(body))
 
-api = json.loads(op.open('http://192.168.1.1/cgi-bin/luci/admin/services/campus_guard/api_status', timeout=10).read().decode())
+try:
+    api = json.loads(op.open('http://192.168.1.1/cgi-bin/luci/admin/services/campus_guard/api_status', timeout=10).read().decode())
+except urllib.error.HTTPError as e:
+    print(f'HTTP ERROR {e.code} on api_status:', e.read().decode('utf-8', errors='replace')[:1200], file=sys.stderr)
+    raise
 assert api['auth_running'] is True and api['ua2f_running'] is True and api['ttl_active'] is True, f'API status bad: {api}'
 print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running','ttl_active','mem_avail_mb')})
 """

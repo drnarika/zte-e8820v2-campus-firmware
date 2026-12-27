@@ -22,7 +22,7 @@
 </div>
 <script type="text/javascript">
 function cgRefresh() {
-  XHR.get('<%=luci.dispatcher.build_url("admin", "services", "campus_guard", "api_status")%>', null, function(x, d) {
+  XHR.get('<%=url("admin", "services", "campus_guard", "api_status")%>', null, function(x, d) {
     if (!d) return;
     var a = d.auth || {};
     document.getElementById('cg-auth').innerText = (d.auth_running ? 'RUNNING' : 'STOPPED') + ' | ' + (a.state || 'UNKNOWN') + (a.message ? ' (' + a.message + ')' : '');
@@ -34,7 +34,7 @@ function cgRefresh() {
   });
 }
 function cgAction(ep) {
-  var base = '<%=luci.dispatcher.build_url("admin", "services", "campus_guard")%>';
+  var base = '<%=url("admin", "services", "campus_guard")%>';
   XHR.get(base + '/' + ep, null, function() { setTimeout(cgRefresh, 800); });
 }
 cgRefresh();
