@@ -305,13 +305,13 @@ sleep 5
     assert len(ttls) >= 2, f"Expected captured ICMP packets on {args.wan_dev}, got:\n{cap_txt}"
     assert all(t == "64" for t in ttls), f"Expected all WAN outgoing TTLs to be 64, got {ttls}"
 
-    # Send TTL=1 probe from WAN host to router WAN IP -> must be dropped by TTL_GUARD_IN
+    # Send TTL=1 probe from WAN host to router WAN IP -> must be dropped by TTL_GUARD_PRE in mangle PREROUTING
     subprocess.call(["ping", "-c", "2", "-t", "1", "-W", "1", "198.51.100.10"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    in_counters = con.cmd("iptables -w 2 -t filter -L TTL_GUARD_IN -v -n")
-    print("  TTL_GUARD_IN counters:\n", in_counters)
-    drop_match = re.search(r"^\s*(\d+)\s+\d+\s+DROP\s+.*TTL match TTL == 1", in_counters, re.M)
-    assert drop_match and int(drop_match.group(1)) >= 1, f"TTL=1 drop counter did not increment!\n{in_counters}"
+    pre_counters = con.cmd("iptables -w 2 -t mangle -L TTL_GUARD_PRE -v -n")
+    print("  TTL_GUARD_PRE counters:\n", pre_counters)
+    drop_match = re.search(r"^\s*(\d+)\s+\d+\s+DROP\s+.*TTL match TTL == 1", pre_counters, re.M)
+    assert drop_match and int(drop_match.group(1)) >= 1, f"TTL=1 drop counter did not increment!\n{pre_counters}"
     print(f"  [PASS] Outgoing TTL=64 normalized & incoming TTL=1 dropped (pkts={drop_match.group(1)})")
 
     # ---------- TEST 3: Real Wire UA2F HTTP Rewriting + Port 443 Pass-through ----------

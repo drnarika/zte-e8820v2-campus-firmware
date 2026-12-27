@@ -72,12 +72,11 @@ flush_rules() {
 	# Unlink custom chains from built-in hooks
 	ipt -t mangle -D POSTROUTING -j TTL_GUARD_POST 2>/dev/null || true
 	ipt -t mangle -D PREROUTING -j TTL_GUARD_PRE 2>/dev/null || true
-	ipt -t filter -D INPUT -j TTL_GUARD_IN 2>/dev/null || true
 	ipt -t filter -D FORWARD -j TTL_GUARD_FWD 2>/dev/null || true
 	ipt -t nat -D PREROUTING -j TTL_GUARD_NAT 2>/dev/null || true
 
 	# Flush and delete custom chains
-	for spec in "mangle:TTL_GUARD_POST" "mangle:TTL_GUARD_PRE" "filter:TTL_GUARD_IN" "filter:TTL_GUARD_FWD" "nat:TTL_GUARD_NAT"; do
+	for spec in "mangle:TTL_GUARD_POST" "mangle:TTL_GUARD_PRE" "filter:TTL_GUARD_FWD" "nat:TTL_GUARD_NAT"; do
 		tbl="${spec%%:*}"
 		ch="${spec##*:}"
 		ipt -t "$tbl" -F "$ch" 2>/dev/null || true
@@ -95,7 +94,7 @@ apply_rules() {
 	esac
 	[ "$OUT_TTL" -ge 1 ] && [ "$OUT_TTL" -le 255 ] || OUT_TTL=64
 
-	for spec in "mangle:TTL_GUARD_POST" "mangle:TTL_GUARD_PRE" "filter:TTL_GUARD_IN" "filter:TTL_GUARD_FWD" "nat:TTL_GUARD_NAT"; do
+	for spec in "mangle:TTL_GUARD_POST" "mangle:TTL_GUARD_PRE" "filter:TTL_GUARD_FWD" "nat:TTL_GUARD_NAT"; do
 		tbl="${spec%%:*}"
 		ch="${spec##*:}"
 		ipt -t "$tbl" -N "$ch" 2>/dev/null || true
@@ -105,16 +104,16 @@ apply_rules() {
 	# 1. Normalize outgoing TTL on WAN to uniform host profile (64 or 128)
 	ipt -t mangle -A TTL_GUARD_POST -o "$WAN_DEV" -j TTL --ttl-set "$OUT_TTL"
 
-	# 2. Set incoming WAN packets with TTL > 1 to TTL=2 so probes cannot penetrate past LAN
-	#    (must preserve TTL=1 packets so filter INPUT/FORWARD can drop them)
-	if [ "$SET_WAN_IN_TTL2" = "1" ]; then
-		ipt -t mangle -A TTL_GUARD_PRE -i "$WAN_DEV" -m ttl --ttl-gt 1 -j TTL --ttl-set 2
+	# 2. Drop TTL=1 traceroute/detection probes arriving from WAN in mangle PREROUTING
+	#    (must run BEFORE TTL=2 rewrite and BEFORE ip_forward decrements TTL 2->1,
+	#     so normal WAN->LAN replies pass filter FORWARD and no ICMP Time Exceeded leaks)
+	if [ "$DROP_TTL1" = "1" ]; then
+		ipt -t mangle -A TTL_GUARD_PRE -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP
 	fi
 
-	# 3. Drop TTL=1 traceroute/detection probes arriving from WAN
-	if [ "$DROP_TTL1" = "1" ]; then
-		ipt -t filter -A TTL_GUARD_IN -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP
-		ipt -t filter -A TTL_GUARD_FWD -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP
+	# 3. Set incoming WAN packets with TTL > 1 to TTL=2 so probes cannot penetrate past LAN
+	if [ "$SET_WAN_IN_TTL2" = "1" ]; then
+		ipt -t mangle -A TTL_GUARD_PRE -i "$WAN_DEV" -m ttl --ttl-gt 1 -j TTL --ttl-set 2
 	fi
 
 	# 4. Block QUIC (UDP 443) forwarded to WAN
@@ -156,7 +155,6 @@ apply_rules() {
 	# Hook custom chains at head of built-in chains
 	ipt -t mangle -I POSTROUTING 1 -j TTL_GUARD_POST
 	ipt -t mangle -I PREROUTING 1 -j TTL_GUARD_PRE
-	ipt -t filter -I INPUT 1 -j TTL_GUARD_IN
 	ipt -t filter -I FORWARD 1 -j TTL_GUARD_FWD
 	ipt -t nat -I PREROUTING 1 -j TTL_GUARD_NAT
 }

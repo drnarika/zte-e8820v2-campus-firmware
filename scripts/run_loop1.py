@@ -169,9 +169,14 @@ def step_ttl_guard_rule_order():
     run_step("5. ttl-guard Rule Logic & Hook-Order Audit")
     script = os.path.join(ROOT, "repos", "ttl-guard", "files", "usr", "lib", "ttl-guard", "apply.sh")
     txt = open(script, encoding="utf-8").read()
-    assert "--ttl-gt 1 -j TTL --ttl-set 2" in txt, "TTL_GUARD_PRE must preserve TTL=1 for filter DROP!"
-    assert "--ttl-eq 1 -j DROP" in txt, "Missing TTL=1 drop rule!"
-    assert "-j TTL --ttl-set \"$OUT_TTL\"" in txt, "Missing outgoing TTL normalization!"
+    pos_drop = txt.find('-t mangle -A TTL_GUARD_PRE -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP')
+    pos_ttl2 = txt.find('-t mangle -A TTL_GUARD_PRE -i "$WAN_DEV" -m ttl --ttl-gt 1 -j TTL --ttl-set 2')
+    assert pos_drop != -1, "Missing mangle PREROUTING TTL=1 drop rule!"
+    assert pos_ttl2 != -1, "Missing mangle PREROUTING TTL>1 -> TTL=2 rule!"
+    assert pos_drop < pos_ttl2, "TTL=1 DROP must precede TTL=2 rewrite in TTL_GUARD_PRE!"
+    assert 'TTL_GUARD_FWD -i "$WAN_DEV" -m ttl --ttl-eq 1' not in txt, \
+        "TTL=1 DROP must NOT be in filter FORWARD (ip_forward decrements TTL 2->1 before filter FORWARD)!"
+    assert '-j TTL --ttl-set "$OUT_TTL"' in txt, "Missing outgoing TTL normalization!"
 
     # On POSIX/Linux CI, also run real sh -n and mock iptables trace
     if shutil.which("sh") and platform.system() != "Windows":
@@ -191,7 +196,9 @@ def step_ttl_guard_rule_order():
             subprocess.check_call(["sh", script, "apply"], env=env)
             cmds = open(log_file, encoding="utf-8").read()
             assert "-t mangle -A TTL_GUARD_POST -o eth1 -j TTL --ttl-set 128" in cmds
+            assert "-t mangle -A TTL_GUARD_PRE -i eth1 -m ttl --ttl-eq 1 -j DROP" in cmds
             assert "-t mangle -A TTL_GUARD_PRE -i eth1 -m ttl --ttl-gt 1 -j TTL --ttl-set 2" in cmds
+            assert cmds.index("--ttl-eq 1 -j DROP") < cmds.index("--ttl-gt 1 -j TTL --ttl-set 2")
             assert "-t filter -A TTL_GUARD_FWD -i br-lan -d 198.51.100.1 -j REJECT" in cmds
             print("  [PASS] Mock iptables execution & generated rules verified")
     else:
