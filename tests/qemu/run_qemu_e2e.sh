@@ -9,8 +9,8 @@ set -euo pipefail
 BIN_DIR="${1:?Usage: run_qemu_e2e.sh <bin/targets/malta/le>}"
 MONOREPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 
-KERNEL="$(ls "$BIN_DIR"/*malta-le-vmlinux.elf 2>/dev/null | head -n1)"
-ROOTFS_GZ="$(ls "$BIN_DIR"/*malta-le-rootfs-ext4.img.gz "$BIN_DIR"/*malta-le-rootfs-ext4.img 2>/dev/null | head -n1)"
+KERNEL="$(find "$BIN_DIR" -maxdepth 1 -type f -name '*malta-le-vmlinux.elf' | head -n1)"
+ROOTFS_GZ="$(find "$BIN_DIR" -maxdepth 1 -type f \( -name '*malta-le-rootfs-ext4.img.gz' -o -name '*malta-le-rootfs-ext4.img' \) | head -n1)"
 
 if [ -z "$KERNEL" ] || [ -z "$ROOTFS_GZ" ]; then
     echo "FAIL: malta-le kernel or ext4 rootfs not found in $BIN_DIR" >&2
