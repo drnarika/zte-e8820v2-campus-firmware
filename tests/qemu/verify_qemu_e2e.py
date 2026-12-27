@@ -428,10 +428,11 @@ print('  LuCI randmac API OK:', rmac['mac'])
     assert avail_mb >= 15.0, f"MemAvailable {avail_mb:.1f} MiB < 15.0 MiB threshold!"
 
     # Verify extended feature binaries present & ksmbd stays idle/disabled by default on 64MB
-    ext_chk = con.cmd("for b in wg smartdns nlbwmon ksmbd.mountd etherwake; do command -v $b || echo MISSING:$b; done; pidof ksmbd.mountd || echo KSMBD_IDLE")
+    ext_chk = con.cmd("for b in wg smartdns nlbwmon ksmbd.mountd etherwake; do command -v $b; done; pidof ksmbd.mountd || echo KSMBD_IDLE")
     print("  Extended feature pack check:\n", ext_chk)
-    assert "MISSING:" not in ext_chk, f"Missing expected feature binary!\n{ext_chk}"
-    assert "KSMBD_IDLE" in ext_chk, f"ksmbd should remain idle by default on 64MB!\n{ext_chk}"
+    for expected_bin in ("/usr/bin/wg", "/usr/sbin/smartdns", "/usr/sbin/nlbwmon", "/usr/sbin/ksmbd.mountd", "/usr/bin/etherwake"):
+        assert re.search(rf"^{re.escape(expected_bin)}$", ext_chk, re.M), f"Missing expected feature binary {expected_bin}!\n{ext_chk}"
+    assert re.search(r"^KSMBD_IDLE$", ext_chk, re.M), f"ksmbd should remain idle by default on 64MB!\n{ext_chk}"
 
     oom_out = con.cmd("OOM_N=$(dmesg | grep -ciE 'out of memory|oom-killer|invoked oom' || true); echo OOM_COUNT=$OOM_N")
     m_oom = re.search(r"OOM_COUNT=(\d+)", oom_out)
