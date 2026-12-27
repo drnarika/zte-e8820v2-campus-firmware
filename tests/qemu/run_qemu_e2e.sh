@@ -23,7 +23,14 @@ MOCK_PID=""
 QEMU_PID=""
 
 cleanup() {
+    local rc=$?
     set +e
+    if [ "$rc" -ne 0 ]; then
+        echo "=== [qemu-e2e] DEBUG: mock.log ===" >&2
+        tail -n 40 "$TMPDIR/mock.log" >&2 || true
+        echo "=== [qemu-e2e] DEBUG: qemu.log ===" >&2
+        tail -n 40 "$TMPDIR/qemu.log" >&2 || true
+    fi
     [ -n "$QEMU_PID" ] && kill "$QEMU_PID" 2>/dev/null
     [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null
     ip netns del lan_client 2>/dev/null || true
@@ -31,6 +38,7 @@ cleanup() {
     ip link del tap_lan 2>/dev/null || true
     ip link del tap_wan 2>/dev/null || true
     rm -rf "$TMPDIR"
+    exit "$rc"
 }
 trap cleanup EXIT
 
@@ -40,9 +48,8 @@ if [[ "$ROOTFS_GZ" == *.gz ]]; then
 else
     cp "$ROOTFS_GZ" "$ROOTFS"
 fi
-# Ensure enough free room on ext4 image for runtime writes
-truncate -s 32M "$ROOTFS"
-resize2fs -f "$ROOTFS" >/dev/null 2>&1 || true
+echo "[qemu-e2e] Kernel: $KERNEL"
+echo "[qemu-e2e] RootFS: $(ls -lh "$ROOTFS") | $(file -b "$ROOTFS")"
 
 # 1. Create isolated LAN netns (192.168.1.50) <-> br_lan <-> tap_lan (QEMU eth0 = 192.168.1.1)
 ip link del br_lan 2>/dev/null || true

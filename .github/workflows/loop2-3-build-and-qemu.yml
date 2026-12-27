@@ -4,6 +4,15 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      skip_e8820v2_build:
+        description: "Skip Loop 2 E8820V2 build (run Loop 3 QEMU only)"
+        type: boolean
+        default: false
+      reuse_malta_run_id:
+        description: "Optional previous workflow run ID to reuse malta-le-qemu-image artifact (fast 2-min QEMU E2E re-run)"
+        type: string
+        default: ""
 
 concurrency:
   group: loop2-3-${{ github.ref }}
@@ -11,6 +20,7 @@ concurrency:
 
 jobs:
   loop2-build-e8820v2:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_e8820v2_build != true }}
     runs-on: ubuntu-22.04
     steps:
       - name: Maximize Build Disk Space
@@ -26,8 +36,9 @@ jobs:
 
       - name: Install OpenWrt Build Dependencies
         run: |
+          export DEBIAN_FRONTEND=noninteractive
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses5-dev libssl-dev python3-distutils rsync unzip \
             zlib1g-dev file wget swig ccache time
@@ -60,7 +71,8 @@ jobs:
             /tmp/immortalwrt-e8820v2/bin/targets/ramips/mt7621/sha256sums
           retention-days: 30
 
-  loop3-qemu-64mb-e2e:
+  loop3-build-malta:
+    if: ${{ inputs.reuse_malta_run_id == '' }}
     runs-on: ubuntu-22.04
     steps:
       - name: Maximize Build Disk Space
@@ -71,14 +83,14 @@ jobs:
       - name: Checkout Monorepo
         uses: actions/checkout@v4
 
-      - name: Install Build & QEMU E2E Dependencies
+      - name: Install OpenWrt Build Dependencies
         run: |
+          export DEBIAN_FRONTEND=noninteractive
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses5-dev libssl-dev python3-distutils rsync unzip \
-            zlib1g-dev file wget swig ccache time \
-            qemu-system-mips tcpdump iproute2 iputils-ping e2fsprogs
+            zlib1g-dev file wget swig ccache time
 
       - name: Assemble ImmortalWrt 21.02.7 Build Tree (malta/le QEMU)
         run: bash scripts/assemble_build_tree.sh malta /tmp/immortalwrt-malta
@@ -91,6 +103,45 @@ jobs:
         working-directory: /tmp/immortalwrt-malta
         run: env -u CI make -j"$(nproc)" || env -u CI make -j1 V=s
 
+      - name: Upload Malta/LE QEMU Image Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: malta-le-qemu-image
+          path: |
+            /tmp/immortalwrt-malta/bin/targets/malta/le/*malta-le-vmlinux.elf
+            /tmp/immortalwrt-malta/bin/targets/malta/le/*malta-le-rootfs-ext4.img*
+          retention-days: 14
+
+  loop3-qemu-64mb-e2e:
+    needs: [ loop3-build-malta ]
+    if: ${{ always() && (needs.loop3-build-malta.result == 'success' || (needs.loop3-build-malta.result == 'skipped' && inputs.reuse_malta_run_id != '')) }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Monorepo
+        uses: actions/checkout@v4
+
+      - name: Install QEMU & Network E2E Tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-mips tcpdump iproute2 iputils-ping file
+
+      - name: Download Malta/LE Image (Current Run)
+        if: ${{ inputs.reuse_malta_run_id == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: malta-le-qemu-image
+          path: /tmp/malta-bin
+
+      - name: Download Malta/LE Image (Reused Run)
+        if: ${{ inputs.reuse_malta_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/malta-bin
+          gh run download "${{ inputs.reuse_malta_run_id }}" -n malta-le-qemu-image -D /tmp/malta-bin
+
       - name: Run Loop 3 Strict 64MB QEMU E2E Verification Suite
         run: |
-          sudo bash tests/qemu/run_qemu_e2e.sh /tmp/immortalwrt-malta/bin/targets/malta/le
+          sudo bash tests/qemu/run_qemu_e2e.sh /tmp/malta-bin
