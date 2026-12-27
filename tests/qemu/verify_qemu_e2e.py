@@ -131,6 +131,7 @@ def main() -> int:
     print("\n=== [Loop 3.0] Configuring QEMU Router LAN/WAN & Starting Services ===")
     setup_script = f"""
 uci set network.wan=interface
+uci set network.wan.device='eth1'
 uci set network.wan.ifname='eth1'
 uci set network.wan.proto='static'
 uci set network.wan.ipaddr='198.51.100.10'
@@ -140,6 +141,8 @@ uci set network.wan.dns='{args.wan_ip}'
 uci commit network
 /etc/init.d/network reload
 sleep 3
+/etc/init.d/firewall restart
+sleep 2
 uci set ttl_guard.main.enabled='1'
 uci set ttl_guard.main.wan_iface='wan'
 uci set ttl_guard.main.out_ttl='64'
