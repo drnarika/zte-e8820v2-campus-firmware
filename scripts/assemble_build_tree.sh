@@ -59,6 +59,9 @@ fi
 
 ./scripts/feeds update -a
 ./scripts/feeds install -a
+# Ensure Monorepo's repos/ua2f takes precedence over upstream feeds/packages/net/ua2f
+./scripts/feeds uninstall ua2f 2>/dev/null || true
+rm -rf "$WORKDIR/feeds/packages/net/ua2f"
 ./scripts/feeds install -p campus -f ua2f ttl-guard eportal-authd luci-app-campus-guard
 
 # 3. Copy default uci-defaults overlay files

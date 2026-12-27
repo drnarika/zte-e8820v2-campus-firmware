@@ -78,7 +78,8 @@ class SerialConsole:
         tag = str(int(time.time() * 1000) % 1000000)
         marker = f"__DONE_{tag}__"
         self.drain(0.1)
-        self._send_paced(f"{command}\necho {marker}=$?\n")
+        # Split marker in echoed command so BusyBox serial TTY echo never falsely matches real output
+        self._send_paced(f"{command}\necho \"__DONE\"_\"{tag}__=$?\"\n")
         end = time.time() + timeout
         buf = ""
         while time.time() < end:
@@ -88,11 +89,18 @@ class SerialConsole:
         if f"{marker}=" not in buf:
             raise TimeoutError(f"Command timed out: {command}\nPartial output:\n{buf[-600:]}")
         out_lines = []
+        cmd_first = command.splitlines()[0].strip()
+        skipped_echo = False
         for ln in buf.splitlines():
             if f"{marker}=" in ln:
                 break
-            # Strip busybox prompt prefixes if any
             cleaned = re.sub(r"^root@[^:]+:[^#]*#\s*", "", ln)
+            # Drop echoed command lines from serial TTY
+            if not skipped_echo and cmd_first and (cleaned.strip() == cmd_first or cleaned.strip().endswith(cmd_first)):
+                skipped_echo = True
+                continue
+            if f'echo "__DONE"_"${tag}' in cleaned or f'"__DONE"_"{tag}__=' in cleaned:
+                continue
             out_lines.append(cleaned)
         return "\n".join(out_lines).strip()
 
@@ -148,9 +156,10 @@ def main() -> int:
     # Detect exact NIC names by QEMU-assigned MAC addresses (deterministic regardless of built-in Malta NIC)
     print("\n=== [Loop 3.0] Configuring QEMU Router LAN/WAN & Starting Services ===")
     setup_script = f"""
-LAN_DEV=$(grep -il '52:54:00:12:34:01' /sys/class/net/*/address | head -n1 | cut -d/ -f5)
-WAN_DEV=$(grep -il '52:54:00:12:34:02' /sys/class/net/*/address | head -n1 | cut -d/ -f5)
+LAN_DEV=$(grep -il '52:54:00:12:34:01' /sys/class/net/eth*/address | head -n1 | cut -d/ -f5)
+WAN_DEV=$(grep -il '52:54:00:12:34:02' /sys/class/net/eth*/address | head -n1 | cut -d/ -f5)
 echo "DETECTED LAN_DEV=$LAN_DEV WAN_DEV=$WAN_DEV"
+ip link set "$WAN_DEV" nomaster 2>/dev/null || true
 uci -q delete network.lan.ifname || true
 uci -q delete network.lan.device || true
 uci set network.@device[0].ports="$LAN_DEV" 2>/dev/null || true
@@ -166,12 +175,19 @@ uci set network.wan.netmask='255.255.255.0'
 uci set network.wan.gateway='{args.wan_ip}'
 uci set network.wan.dns='{args.wan_ip}'
 uci commit network
+uci -q delete firewall.@zone[1].network || true
+uci add_list firewall.@zone[1].network='wan'
+uci commit firewall
 /etc/init.d/network reload
 sleep 4
+ip link set "$WAN_DEV" nomaster 2>/dev/null || true
 ip link set "$LAN_DEV" up 2>/dev/null || true
 ip link set "$LAN_DEV" master br-lan 2>/dev/null || true
 ip addr replace 192.168.1.1/24 dev br-lan 2>/dev/null || true
 ip link set br-lan up 2>/dev/null || true
+ip addr replace 198.51.100.10/24 dev "$WAN_DEV" 2>/dev/null || true
+ip link set "$WAN_DEV" up 2>/dev/null || true
+ip route replace default via {args.wan_ip} dev "$WAN_DEV" 2>/dev/null || true
 /etc/init.d/firewall restart
 sleep 2
 ip -4 -o addr show
@@ -206,9 +222,11 @@ sleep 5
     print("\n=== [Loop 3.1] Verifying MIPS32 eportal-authd Auto-Login & Auto-Recovery ===")
     print("  Daemons:", con.cmd("pidof eportal-authd ua2f uhttpd dnsmasq || true").strip())
     print("  mangle POSTROUTING:\n", con.cmd("iptables -t mangle -L POSTROUTING -v -n").strip())
+    print("  mangle FORWARD:\n", con.cmd("iptables -t mangle -L FORWARD -v -n").strip())
     status_raw = con.cmd("cat /var/run/eportal-authd.status")
     print("  Router status:", status_raw.strip())
-    st_json = json.loads(status_raw.strip())
+    json_line = [ln.strip() for ln in status_raw.splitlines() if ln.strip().startswith("{")][-1]
+    st_json = json.loads(json_line)
     assert st_json["state"] == "ONLINE", f"Expected ONLINE, got {st_json}"
 
     stats = json.loads(urllib.request.urlopen(f"http://{args.wan_ip}:{args.wan_port}/__admin/stats").read().decode())

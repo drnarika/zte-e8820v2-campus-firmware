@@ -1,8 +1,7 @@
 #!/bin/sh
 # Idempotent iptables ruleset for campus network TTL & anti-sharing guard.
 # Safe to call directly or from /etc/config/firewall include on reload.
-
-set -u
+# Note: do NOT enable 'set -u' because OpenWrt's /lib/functions.sh references unset IPKG_INSTROOT.
 
 ACTION="${1:-apply}"
 
