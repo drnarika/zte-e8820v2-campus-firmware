@@ -217,6 +217,15 @@ def step_static_syntax():
         subprocess.check_call([sys.executable, "-m", "py_compile", os.path.join(ROOT, rel)])
     print("  [PASS] Python syntax check")
 
+    # LuCI 21.02 CBI sandbox exposes translate(), NOT _()
+    cbi_dir = os.path.join(ROOT, "repos", "luci-app-campus-guard", "luasrc", "model", "cbi")
+    for dirpath, _, files in os.walk(cbi_dir):
+        for fn in files:
+            if fn.endswith(".lua"):
+                content = open(os.path.join(dirpath, fn), encoding="utf-8").read()
+                assert "_(" not in content, f"{fn} must use translate(), not _(), inside LuCI CBI!"
+    print("  [PASS] LuCI CBI translate() sandbox check")
+
     if shutil.which("luac"):
         for dirpath, _, files in os.walk(os.path.join(ROOT, "repos", "luci-app-campus-guard")):
             for fn in files:
