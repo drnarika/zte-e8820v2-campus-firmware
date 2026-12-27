@@ -109,27 +109,41 @@ static int parse_redirect_url(const char *redirect_url, eportal_session_t *sess)
 
 static int extract_js_redirect(const char *html, char *url_out, size_t out_sz) {
     if (!html || !url_out || out_sz == 0) return -1;
-    const char *markers[] = {
-        "location.href='",
-        "location.href=\"",
-        "location.replace('",
-        "location.replace(\"",
-        "url="
-    };
-    for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
-        const char *p = strstr(html, markers[i]);
-        if (!p) continue;
-        p += strlen(markers[i]);
-        char quote = (markers[i][strlen(markers[i]) - 1] == '\'') ? '\'' :
-                     (markers[i][strlen(markers[i]) - 1] == '"') ? '"' : '"';
+    /* Scan directly for any http:// or https:// URL containing /eportal/
+       (handles JS location.href, location.replace, and META refresh URL=/url= regardless of case or spacing) */
+    const char *p = html;
+    while (*p) {
+        const char *h1 = strstr(p, "http://");
+        const char *h2 = strstr(p, "https://");
+        const char *cand = NULL;
+        if (h1 && h2) cand = (h1 < h2) ? h1 : h2;
+        else cand = h1 ? h1 : h2;
+        if (!cand) break;
+
         size_t j = 0;
-        while (p[j] && p[j] != quote && p[j] != '\'' && p[j] != '"' && p[j] != '>' && !isspace((unsigned char)p[j])) {
+        while (cand[j] && cand[j] != '\'' && cand[j] != '"' && cand[j] != '<' && cand[j] != '>' &&
+               !isspace((unsigned char)cand[j])) {
             if (j + 1 >= out_sz) break;
-            url_out[j] = p[j];
+            url_out[j] = cand[j];
             j++;
         }
         url_out[j] = '\0';
         if (strstr(url_out, "/eportal/")) return 0;
+        p = cand + (j > 0 ? j : 7);
+    }
+    return -1;
+}
+
+static int parse_captive_response(const http_response_t *resp, eportal_session_t *sess) {
+    if (resp->cookie[0]) {
+        snprintf(sess->cookie, sizeof(sess->cookie), "%s", resp->cookie);
+    }
+    if ((resp->status_code >= 300 && resp->status_code < 400) && resp->location[0]) {
+        if (parse_redirect_url(resp->location, sess) == 0) return 0;
+    }
+    char js_url[1024];
+    if (extract_js_redirect(resp->body, js_url, sizeof(js_url)) == 0) {
+        if (parse_redirect_url(js_url, sess) == 0) return 0;
     }
     return -1;
 }
@@ -139,6 +153,15 @@ eportal_rc_t eportal_probe(const eportal_config_t *cfg, eportal_session_t *sess)
     const char *probe_url = cfg->probe_url[0] ? cfg->probe_url : "http://connect.rom.miui.com/generate_204";
 
     if (http_request("GET", probe_url, cfg->user_agent, NULL, NULL, NULL, cfg->http_timeout_sec, &resp) != 0) {
+        /* If DNS is blocked while offline on campus network, try raw-IP captive trigger */
+        if (!strstr(probe_url, "127.0.0.1") && !strstr(probe_url, "localhost")) {
+            http_response_t ip_resp;
+            if (http_request("GET", "http://1.1.1.1/", cfg->user_agent, NULL, NULL, NULL, cfg->http_timeout_sec, &ip_resp) == 0) {
+                if (parse_captive_response(&ip_resp, sess) == 0) {
+                    return EPORTAL_OFFLINE_CAPTURED;
+                }
+            }
+        }
         snprintf(sess->last_message, sizeof(sess->last_message), "probe connection failed");
         return EPORTAL_NET_ERROR;
     }
@@ -147,23 +170,8 @@ eportal_rc_t eportal_probe(const eportal_config_t *cfg, eportal_session_t *sess)
         return EPORTAL_ONLINE;
     }
 
-    if (resp.cookie[0]) {
-        snprintf(sess->cookie, sizeof(sess->cookie), "%s", resp.cookie);
-    }
-
-    /* Check HTTP 30x Location header */
-    if ((resp.status_code >= 300 && resp.status_code < 400) && resp.location[0]) {
-        if (parse_redirect_url(resp.location, sess) == 0) {
-            return EPORTAL_OFFLINE_CAPTURED;
-        }
-    }
-
-    /* Check HTML JS redirect (standard Ruijie captive portal interception) */
-    char js_url[1024];
-    if (extract_js_redirect(resp.body, js_url, sizeof(js_url)) == 0) {
-        if (parse_redirect_url(js_url, sess) == 0) {
-            return EPORTAL_OFFLINE_CAPTURED;
-        }
+    if (parse_captive_response(&resp, sess) == 0) {
+        return EPORTAL_OFFLINE_CAPTURED;
     }
 
     /* Fallback if user configured explicit portal_url */
