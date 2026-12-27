@@ -5,15 +5,20 @@
 ACTION="${1:-apply}"
 
 rand_byte() {
-	od -An -N1 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' | tr 'a-f' 'A-F'
+	if command -v hexdump >/dev/null 2>&1; then
+		hexdump -n 1 -e '1/1 "%02X"' /dev/urandom 2>/dev/null
+	elif command -v od >/dev/null 2>&1; then
+		od -An -N1 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' | tr 'a-f' 'A-F'
+	else
+		awk 'BEGIN{srand(); printf "%02X", int(rand()*256)}'
+	fi
 }
 
 gen_mac() {
 	vendor="${1:-auto}"
 	if [ "$vendor" = "auto" ]; then
-		idx=$(od -An -N1 -tu1 /dev/urandom 2>/dev/null | tr -d ' \n')
-		[ -n "$idx" ] || idx=0
-		idx=$((idx % 5))
+		hex_idx="$(rand_byte)"
+		idx=$((0x${hex_idx:-00} % 5))
 		case "$idx" in
 			0) vendor="intel" ;;
 			1) vendor="apple" ;;

@@ -393,7 +393,7 @@ assert '202500000001' not in diag, 'Diagnostic export leaked username!'
 print('  LuCI diag export OK: len=', len(diag))
 
 rmac = json.loads(op.open('http://192.168.1.1/cgi-bin/luci/admin/services/campus_guard/api_randmac', timeout=10).read().decode())
-assert len(rmac.get('mac', '')) == 17 and rmac['mac'].count(':') == 5, f'Invalid randmac: {rmac}'
+assert len(rmac.get('mac', '')) == 17 and rmac['mac'].count(':') == 5 and not rmac['mac'].endswith('1A:2B:3C'), f'Invalid or fallback randmac: {rmac}'
 print('  LuCI randmac API OK:', rmac['mac'])
 """
     print(run_in_ns(args.lan_ns, ["python3", "-c", luci_script], timeout=30).strip())
