@@ -55,11 +55,11 @@ class SerialConsole:
         while time.time() < end:
             acc += self.drain(1.0)
             self.sock.sendall(b"\n")
-            if "root@ImmortalWrt" in acc or "root@OpenWrt" in acc or "Please press Enter to activate this console" in acc:
+            if ":/#" in acc or "Please press Enter to activate this console" in acc:
                 self.sock.sendall(b"\n")
-                time.sleep(1.0)
-                self.drain(0.5)
-                out = self.cmd("uname -a", timeout=10)
+                time.sleep(6.0)  # allow uci-defaults, zram, firewall & network init to finish
+                self.drain(1.0)
+                out = self.cmd("uname -a", timeout=15)
                 if "Linux" in out:
                     print(f"[e2e] Boot complete: {out.strip()}")
                     return
@@ -127,12 +127,21 @@ def main() -> int:
     con = SerialConsole("127.0.0.1", args.serial_port)
     con.wait_boot(timeout=150)
 
-    # Configure static WAN on eth1 (198.51.100.10/24 gw 198.51.100.1) & LAN on br-lan (192.168.1.1/24)
+    # Detect exact NIC names by QEMU-assigned MAC addresses (deterministic regardless of built-in Malta NIC)
     print("\n=== [Loop 3.0] Configuring QEMU Router LAN/WAN & Starting Services ===")
     setup_script = f"""
+LAN_DEV=$(grep -il '52:54:00:12:34:01' /sys/class/net/*/address | head -n1 | cut -d/ -f5)
+WAN_DEV=$(grep -il '52:54:00:12:34:02' /sys/class/net/*/address | head -n1 | cut -d/ -f5)
+echo "DETECTED LAN_DEV=$LAN_DEV WAN_DEV=$WAN_DEV"
+uci -q delete network.lan.ifname || true
+uci -q delete network.lan.device || true
+uci set network.@device[0].ports="$LAN_DEV" 2>/dev/null || true
+uci set network.lan.device='br-lan'
+uci set network.lan.ipaddr='192.168.1.1'
+uci set network.lan.netmask='255.255.255.0'
 uci set network.wan=interface
-uci set network.wan.device='eth1'
-uci set network.wan.ifname='eth1'
+uci set network.wan.device="$WAN_DEV"
+uci set network.wan.ifname="$WAN_DEV"
 uci set network.wan.proto='static'
 uci set network.wan.ipaddr='198.51.100.10'
 uci set network.wan.netmask='255.255.255.0'
@@ -140,9 +149,14 @@ uci set network.wan.gateway='{args.wan_ip}'
 uci set network.wan.dns='{args.wan_ip}'
 uci commit network
 /etc/init.d/network reload
-sleep 3
+sleep 4
+ip link set "$LAN_DEV" up 2>/dev/null || true
+ip link set "$LAN_DEV" master br-lan 2>/dev/null || true
+ip addr replace 192.168.1.1/24 dev br-lan 2>/dev/null || true
+ip link set br-lan up 2>/dev/null || true
 /etc/init.d/firewall restart
 sleep 2
+ip -4 -o addr show
 uci set ttl_guard.main.enabled='1'
 uci set ttl_guard.main.wan_iface='wan'
 uci set ttl_guard.main.out_ttl='64'
@@ -166,9 +180,9 @@ uci set eportal_auth.main.check_interval='2'
 uci set eportal_auth.main.min_backoff='1'
 uci commit eportal_auth
 /etc/init.d/eportal-authd restart
-sleep 4
+sleep 5
 """
-    con.cmd(setup_script.strip(), timeout=40)
+    print(con.cmd(setup_script.strip(), timeout=60))
 
     # ---------- TEST 1: ePortal Auto-Login + Kick Auto-Recovery ----------
     print("\n=== [Loop 3.1] Verifying MIPS32 eportal-authd Auto-Login & Auto-Recovery ===")
