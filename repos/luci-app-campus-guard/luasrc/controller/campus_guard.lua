@@ -28,7 +28,7 @@ function api_status()
 
 	local auth_running = (sys.call("pidof eportal-authd >/dev/null 2>&1") == 0)
 	local ua2f_running = (sys.call("pidof ua2f >/dev/null 2>&1") == 0)
-	local ttl_active = (sys.call("iptables -t mangle -L TTL_GUARD_POST >/dev/null 2>&1") == 0)
+	local ttl_active = (sys.call("iptables -w 2 -t mangle -L TTL_GUARD_POST >/dev/null 2>&1") == 0)
 	local mem_avail = sys.exec("awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null"):gsub("%s+", "")
 	local logs = sys.exec("logread -e 'eportal-authd\\|ua2f\\|ttl-guard' 2>/dev/null | tail -n 20")
 

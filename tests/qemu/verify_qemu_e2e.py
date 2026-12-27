@@ -82,24 +82,25 @@ class SerialConsole:
         self._send_paced(f"{command}\necho \"__DONE\"_\"{tag}__=$?\"\n")
         end = time.time() + timeout
         buf = ""
+        done_pat = re.compile(rf"{re.escape(marker)}=\d+")
         while time.time() < end:
             buf += self.drain(0.2)
-            if f"{marker}=" in buf:
+            if done_pat.search(buf):
                 break
-        if f"{marker}=" not in buf:
+        if not done_pat.search(buf):
             raise TimeoutError(f"Command timed out: {command}\nPartial output:\n{buf[-600:]}")
         out_lines = []
         cmd_first = command.splitlines()[0].strip()
         skipped_echo = False
         for ln in buf.splitlines():
-            if f"{marker}=" in ln:
+            if done_pat.search(ln):
                 break
             cleaned = re.sub(r"^root@[^:]+:[^#]*#\s*", "", ln)
-            # Drop echoed command lines from serial TTY
+            # Drop echoed command lines and marker helper echoes from serial TTY
             if not skipped_echo and cmd_first and (cleaned.strip() == cmd_first or cleaned.strip().endswith(cmd_first)):
                 skipped_echo = True
                 continue
-            if f'echo "__DONE"_"${tag}' in cleaned or f'"__DONE"_"{tag}__=' in cleaned:
+            if "__DONE" in cleaned:
                 continue
             out_lines.append(cleaned)
         return "\n".join(out_lines).strip()
@@ -156,41 +157,70 @@ def main() -> int:
     # Detect exact NIC names by QEMU-assigned MAC addresses (deterministic regardless of built-in Malta NIC)
     print("\n=== [Loop 3.0] Configuring QEMU Router LAN/WAN & Starting Services ===")
     setup_script = f"""
+# Wait for ubus and netifd to finish booting on slow 64MB QEMU TCG emulation
+for i in $(seq 1 45); do
+    ubus list network.interface.lan >/dev/null 2>&1 && break
+    sleep 1
+done
+
 LAN_DEV=$(grep -il '52:54:00:12:34:01' /sys/class/net/eth*/address | head -n1 | cut -d/ -f5)
 WAN_DEV=$(grep -il '52:54:00:12:34:02' /sys/class/net/eth*/address | head -n1 | cut -d/ -f5)
 echo "DETECTED LAN_DEV=$LAN_DEV WAN_DEV=$WAN_DEV"
-ip link set "$WAN_DEV" nomaster 2>/dev/null || true
+
+# Cleanly configure bridge br-lan (LAN_DEV) and static WAN (WAN_DEV) via UCI so netifd & fw3 agree
+uci -q delete network.@device[0] || true
+uci -q delete network.br_lan || true
+uci set network.br_lan=device
+uci set network.br_lan.name='br-lan'
+uci set network.br_lan.type='bridge'
+uci add_list network.br_lan.ports="$LAN_DEV"
+
 uci -q delete network.lan.ifname || true
 uci -q delete network.lan.device || true
-uci set network.@device[0].ports="$LAN_DEV" 2>/dev/null || true
+uci set network.lan=interface
 uci set network.lan.device='br-lan'
+uci set network.lan.proto='static'
 uci set network.lan.ipaddr='192.168.1.1'
 uci set network.lan.netmask='255.255.255.0'
+
+uci -q delete network.wan || true
 uci set network.wan=interface
 uci set network.wan.device="$WAN_DEV"
-uci set network.wan.ifname="$WAN_DEV"
 uci set network.wan.proto='static'
 uci set network.wan.ipaddr='198.51.100.10'
 uci set network.wan.netmask='255.255.255.0'
 uci set network.wan.gateway='{args.wan_ip}'
 uci set network.wan.dns='{args.wan_ip}'
 uci commit network
+
 uci -q delete firewall.@zone[1].network || true
 uci add_list firewall.@zone[1].network='wan'
+uci set firewall.@zone[1].masq='1'
 uci commit firewall
+
 /etc/init.d/network reload
-sleep 4
-ip link set "$WAN_DEV" nomaster 2>/dev/null || true
-ip link set "$LAN_DEV" up 2>/dev/null || true
-ip link set "$LAN_DEV" master br-lan 2>/dev/null || true
-ip addr replace 192.168.1.1/24 dev br-lan 2>/dev/null || true
-ip link set br-lan up 2>/dev/null || true
-ip addr replace 198.51.100.10/24 dev "$WAN_DEV" 2>/dev/null || true
-ip link set "$WAN_DEV" up 2>/dev/null || true
-ip route replace default via {args.wan_ip} dev "$WAN_DEV" 2>/dev/null || true
+sleep 2
+ifup lan 2>/dev/null || true
+ifup wan 2>/dev/null || true
+
+# Poll until both lan and wan are reported UP by netifd/ubus
+for i in $(seq 1 30); do
+    LAN_UP=$(ifstatus lan 2>/dev/null | grep -c '"up": true' || true)
+    WAN_UP=$(ifstatus wan 2>/dev/null | grep -c '"up": true' || true)
+    if [ "$LAN_UP" -ge 1 ] && [ "$WAN_UP" -ge 1 ]; then
+        echo "NETIFD UP after ${{i}}s"
+        break
+    fi
+    sleep 1
+done
+
+ip -4 -o addr show
+ip route show
+
+# Restart firewall now that ubus knows both br-lan and WAN_DEV
 /etc/init.d/firewall restart
 sleep 2
-ip -4 -o addr show
+
 uci set ttl_guard.main.enabled='1'
 uci set ttl_guard.main.wan_iface='wan'
 uci set ttl_guard.main.out_ttl='64'
@@ -198,12 +228,16 @@ uci set ttl_guard.main.set_wan_in_ttl2='1'
 uci set ttl_guard.main.drop_ttl1='1'
 uci commit ttl_guard
 /etc/init.d/ttl-guard restart
+sleep 1
+
 uci set ua2f.enabled.enabled='1'
 uci set ua2f.firewall.handle_fw='1'
 uci set ua2f.firewall.handle_tls='0'
 uci set ua2f.firewall.handle_intranet='1'
 uci commit ua2f
 /etc/init.d/ua2f restart
+sleep 1
+
 uci set eportal_auth.main.enabled='1'
 uci set eportal_auth.main.username='202500000001'
 uci set eportal_auth.main.password='TestPass!2026'
@@ -216,13 +250,14 @@ uci commit eportal_auth
 /etc/init.d/eportal-authd restart
 sleep 5
 """
-    print(con.run_script(setup_script.strip(), timeout=90))
+    print(con.run_script(setup_script.strip(), timeout=120))
 
     # ---------- TEST 1: ePortal Auto-Login + Kick Auto-Recovery ----------
     print("\n=== [Loop 3.1] Verifying MIPS32 eportal-authd Auto-Login & Auto-Recovery ===")
     print("  Daemons:", con.cmd("pidof eportal-authd ua2f uhttpd dnsmasq || true").strip())
-    print("  mangle POSTROUTING:\n", con.cmd("iptables -t mangle -L POSTROUTING -v -n").strip())
-    print("  mangle FORWARD:\n", con.cmd("iptables -t mangle -L FORWARD -v -n").strip())
+    print("  nat POSTROUTING:\n", con.cmd("iptables -w 2 -t nat -L POSTROUTING -v -n").strip())
+    print("  mangle POSTROUTING:\n", con.cmd("iptables -w 2 -t mangle -L POSTROUTING -v -n").strip())
+    print("  mangle FORWARD:\n", con.cmd("iptables -w 2 -t mangle -L FORWARD -v -n").strip())
     status_raw = con.cmd("cat /var/run/eportal-authd.status")
     print("  Router status:", status_raw.strip())
     json_line = [ln.strip() for ln in status_raw.splitlines() if ln.strip().startswith("{")][-1]
@@ -250,6 +285,7 @@ sleep 5
 
     # ---------- TEST 2: Real Wire TTL Normalization & TTL=1 Drop ----------
     print("\n=== [Loop 3.2] Verifying Real Wire TTL=64 Normalization & TTL=1 Probe Drop ===")
+    run_in_ns(args.lan_ns, ["ping", "-c", "1", "-W", "2", "192.168.1.1"])
     pcap_out = os.path.join(args.tmpdir, "ttl_cap.txt")
     tcpdump_proc = subprocess.Popen(
         ["tcpdump", "-i", args.wan_dev, "-nn", "-v", "-l", "icmp and dst host " + args.wan_ip],
@@ -272,7 +308,7 @@ sleep 5
     # Send TTL=1 probe from WAN host to router WAN IP -> must be dropped by TTL_GUARD_IN
     subprocess.call(["ping", "-c", "2", "-t", "1", "-W", "1", "198.51.100.10"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    in_counters = con.cmd("iptables -t filter -L TTL_GUARD_IN -v -n")
+    in_counters = con.cmd("iptables -w 2 -t filter -L TTL_GUARD_IN -v -n")
     print("  TTL_GUARD_IN counters:\n", in_counters)
     drop_match = re.search(r"^\s*(\d+)\s+\d+\s+DROP\s+.*TTL match TTL == 1", in_counters, re.M)
     assert drop_match and int(drop_match.group(1)) >= 1, f"TTL=1 drop counter did not increment!\n{in_counters}"

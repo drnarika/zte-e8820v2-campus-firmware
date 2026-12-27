@@ -5,8 +5,31 @@
 
 ACTION="${1:-apply}"
 
-# Allow shellcheck/unit test override
+# Allow shellcheck/unit test override; pass -w 5 on real iptables to avoid xtables lock contention
 IPT="${IPTABLES_BIN:-iptables}"
+ipt() {
+	if [ -n "${IPTABLES_BIN:-}" ]; then
+		"$IPT" "$@"
+	else
+		"$IPT" -w 5 "$@"
+	fi
+}
+
+LOCK_DIR="${TTL_GUARD_LOCK_DIR:-/tmp/ttl-guard.lock}"
+acquire_lock() {
+	[ -n "${IPTABLES_BIN:-}" ] && return 0
+	i=0
+	while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+		i=$((i + 1))
+		if [ "$i" -ge 10 ]; then
+			rmdir "$LOCK_DIR" 2>/dev/null || true
+			mkdir "$LOCK_DIR" 2>/dev/null || true
+			break
+		fi
+		sleep 1
+	done
+	trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
+}
 
 load_uci() {
 	if [ -f /lib/functions.sh ]; then
@@ -47,18 +70,18 @@ load_uci() {
 
 flush_rules() {
 	# Unlink custom chains from built-in hooks
-	"$IPT" -t mangle -D POSTROUTING -j TTL_GUARD_POST 2>/dev/null || true
-	"$IPT" -t mangle -D PREROUTING -j TTL_GUARD_PRE 2>/dev/null || true
-	"$IPT" -t filter -D INPUT -j TTL_GUARD_IN 2>/dev/null || true
-	"$IPT" -t filter -D FORWARD -j TTL_GUARD_FWD 2>/dev/null || true
-	"$IPT" -t nat -D PREROUTING -j TTL_GUARD_NAT 2>/dev/null || true
+	ipt -t mangle -D POSTROUTING -j TTL_GUARD_POST 2>/dev/null || true
+	ipt -t mangle -D PREROUTING -j TTL_GUARD_PRE 2>/dev/null || true
+	ipt -t filter -D INPUT -j TTL_GUARD_IN 2>/dev/null || true
+	ipt -t filter -D FORWARD -j TTL_GUARD_FWD 2>/dev/null || true
+	ipt -t nat -D PREROUTING -j TTL_GUARD_NAT 2>/dev/null || true
 
 	# Flush and delete custom chains
 	for spec in "mangle:TTL_GUARD_POST" "mangle:TTL_GUARD_PRE" "filter:TTL_GUARD_IN" "filter:TTL_GUARD_FWD" "nat:TTL_GUARD_NAT"; do
 		tbl="${spec%%:*}"
 		ch="${spec##*:}"
-		"$IPT" -t "$tbl" -F "$ch" 2>/dev/null || true
-		"$IPT" -t "$tbl" -X "$ch" 2>/dev/null || true
+		ipt -t "$tbl" -F "$ch" 2>/dev/null || true
+		ipt -t "$tbl" -X "$ch" 2>/dev/null || true
 	done
 }
 
@@ -72,44 +95,45 @@ apply_rules() {
 	esac
 	[ "$OUT_TTL" -ge 1 ] && [ "$OUT_TTL" -le 255 ] || OUT_TTL=64
 
-	"$IPT" -t mangle -N TTL_GUARD_POST
-	"$IPT" -t mangle -N TTL_GUARD_PRE
-	"$IPT" -t filter -N TTL_GUARD_IN
-	"$IPT" -t filter -N TTL_GUARD_FWD
-	"$IPT" -t nat -N TTL_GUARD_NAT
+	for spec in "mangle:TTL_GUARD_POST" "mangle:TTL_GUARD_PRE" "filter:TTL_GUARD_IN" "filter:TTL_GUARD_FWD" "nat:TTL_GUARD_NAT"; do
+		tbl="${spec%%:*}"
+		ch="${spec##*:}"
+		ipt -t "$tbl" -N "$ch" 2>/dev/null || true
+		ipt -t "$tbl" -F "$ch"
+	done
 
 	# 1. Normalize outgoing TTL on WAN to uniform host profile (64 or 128)
-	"$IPT" -t mangle -A TTL_GUARD_POST -o "$WAN_DEV" -j TTL --ttl-set "$OUT_TTL"
+	ipt -t mangle -A TTL_GUARD_POST -o "$WAN_DEV" -j TTL --ttl-set "$OUT_TTL"
 
 	# 2. Set incoming WAN packets with TTL > 1 to TTL=2 so probes cannot penetrate past LAN
 	#    (must preserve TTL=1 packets so filter INPUT/FORWARD can drop them)
 	if [ "$SET_WAN_IN_TTL2" = "1" ]; then
-		"$IPT" -t mangle -A TTL_GUARD_PRE -i "$WAN_DEV" -m ttl --ttl-gt 1 -j TTL --ttl-set 2
+		ipt -t mangle -A TTL_GUARD_PRE -i "$WAN_DEV" -m ttl --ttl-gt 1 -j TTL --ttl-set 2
 	fi
 
 	# 3. Drop TTL=1 traceroute/detection probes arriving from WAN
 	if [ "$DROP_TTL1" = "1" ]; then
-		"$IPT" -t filter -A TTL_GUARD_IN -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP
-		"$IPT" -t filter -A TTL_GUARD_FWD -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP
+		ipt -t filter -A TTL_GUARD_IN -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP
+		ipt -t filter -A TTL_GUARD_FWD -i "$WAN_DEV" -m ttl --ttl-eq 1 -j DROP
 	fi
 
 	# 4. Block QUIC (UDP 443) forwarded to WAN
 	if [ "$BLOCK_QUIC" = "1" ]; then
-		"$IPT" -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -p udp --dport 443 -j DROP
+		ipt -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -p udp --dport 443 -j DROP
 	fi
 
 	# 5. Block common LAN multicast/broadcast service discovery leaks toward WAN
 	if [ "$BLOCK_MULTICAST" = "1" ]; then
 		for port in 137 138 1900 3702 5353 5355; do
-			"$IPT" -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -p udp --dport "$port" -j DROP
+			ipt -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -p udp --dport "$port" -j DROP
 		done
-		"$IPT" -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -m pkttype --pkt-type multicast -j DROP
-		"$IPT" -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -m pkttype --pkt-type broadcast -j DROP
+		ipt -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -m pkttype --pkt-type multicast -j DROP
+		ipt -t filter -A TTL_GUARD_FWD -o "$WAN_DEV" -m pkttype --pkt-type broadcast -j DROP
 	fi
 
 	# 6. Prevent LAN devices from directly contacting campus portal (avoid JS probe fingerprinting)
 	if [ "$BLOCK_LAN_PORTAL" = "1" ] && [ -n "$PORTAL_IP" ]; then
-		"$IPT" -t filter -A TTL_GUARD_FWD -i br-lan -d "$PORTAL_IP" -j REJECT
+		ipt -t filter -A TTL_GUARD_FWD -i br-lan -d "$PORTAL_IP" -j REJECT
 	fi
 
 	# 7. Optional per-LAN-IP TCP concurrency cap
@@ -117,26 +141,27 @@ apply_rules() {
 		''|*[!0-9]*) CONNLIMIT_PER_IP=0 ;;
 	esac
 	if [ "$CONNLIMIT_PER_IP" -gt 0 ]; then
-		"$IPT" -t filter -A TTL_GUARD_FWD -i br-lan -p tcp --syn -m connlimit --connlimit-above "$CONNLIMIT_PER_IP" --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+		ipt -t filter -A TTL_GUARD_FWD -i br-lan -p tcp --syn -m connlimit --connlimit-above "$CONNLIMIT_PER_IP" --connlimit-mask 32 -j REJECT --reject-with tcp-reset
 	fi
 
 	# 8. Hijack LAN DNS (53) & optional NTP (123) to router local resolver
 	if [ "$HIJACK_DNS" = "1" ]; then
-		"$IPT" -t nat -A TTL_GUARD_NAT -i br-lan -p udp --dport 53 -j REDIRECT --to-ports 53
-		"$IPT" -t nat -A TTL_GUARD_NAT -i br-lan -p tcp --dport 53 -j REDIRECT --to-ports 53
+		ipt -t nat -A TTL_GUARD_NAT -i br-lan -p udp --dport 53 -j REDIRECT --to-ports 53
+		ipt -t nat -A TTL_GUARD_NAT -i br-lan -p tcp --dport 53 -j REDIRECT --to-ports 53
 	fi
 	if [ "$HIJACK_NTP" = "1" ]; then
-		"$IPT" -t nat -A TTL_GUARD_NAT -i br-lan -p udp --dport 123 -j REDIRECT --to-ports 123
+		ipt -t nat -A TTL_GUARD_NAT -i br-lan -p udp --dport 123 -j REDIRECT --to-ports 123
 	fi
 
 	# Hook custom chains at head of built-in chains
-	"$IPT" -t mangle -I POSTROUTING 1 -j TTL_GUARD_POST
-	"$IPT" -t mangle -I PREROUTING 1 -j TTL_GUARD_PRE
-	"$IPT" -t filter -I INPUT 1 -j TTL_GUARD_IN
-	"$IPT" -t filter -I FORWARD 1 -j TTL_GUARD_FWD
-	"$IPT" -t nat -I PREROUTING 1 -j TTL_GUARD_NAT
+	ipt -t mangle -I POSTROUTING 1 -j TTL_GUARD_POST
+	ipt -t mangle -I PREROUTING 1 -j TTL_GUARD_PRE
+	ipt -t filter -I INPUT 1 -j TTL_GUARD_IN
+	ipt -t filter -I FORWARD 1 -j TTL_GUARD_FWD
+	ipt -t nat -I PREROUTING 1 -j TTL_GUARD_NAT
 }
 
+acquire_lock
 load_uci
 case "$ACTION" in
 	flush|stop)

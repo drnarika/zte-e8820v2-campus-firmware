@@ -17,5 +17,5 @@ reload_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger "ttl_guard" "firewall"
+	procd_add_reload_trigger "ttl_guard"
 }
