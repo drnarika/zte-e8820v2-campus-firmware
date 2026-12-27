@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       reuse_malta_run_id:
-        description: "Optional previous workflow run ID to reuse malta-le-qemu-image artifact (fast 2-min QEMU E2E re-run)"
+        description: "Optional previous workflow run ID to reuse malta-le-qemu-image artifact (fast 1-min QEMU E2E re-run)"
         type: string
         default: ""
 
@@ -44,21 +44,38 @@ jobs:
             zlib1g-dev file wget swig ccache time
 
       - name: Assemble ImmortalWrt 21.02.7 Build Tree (zte_e8820v2)
-        run: bash scripts/assemble_build_tree.sh e8820v2 /tmp/immortalwrt-e8820v2
+        run: bash scripts/assemble_build_tree.sh e8820v2 /tmp/immortalwrt
+
+      - name: Restore Shared OpenWrt Toolchain, dl & ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/immortalwrt/dl
+            /tmp/immortalwrt/.ccache
+            /tmp/immortalwrt/staging_dir/host
+            /tmp/immortalwrt/staging_dir/hostpkg
+            /tmp/immortalwrt/staging_dir/toolchain-*
+          key: openwrt-mipsel24kc-${{ hashFiles('repos/immortalwrt-base/upstream.lock') }}-v1
+          restore-keys: |
+            openwrt-mipsel24kc-${{ hashFiles('repos/immortalwrt-base/upstream.lock') }}-
+
+      - name: Refresh Restored Toolchain Stamp Timestamps
+        run: |
+          find /tmp/immortalwrt/staging_dir/host/stamp /tmp/immortalwrt/staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
 
       - name: Download Sources
-        working-directory: /tmp/immortalwrt-e8820v2
+        working-directory: /tmp/immortalwrt
         run: make download -j8
 
       - name: Build E8820V2 Firmware Image
-        working-directory: /tmp/immortalwrt-e8820v2
+        working-directory: /tmp/immortalwrt
         run: env -u CI make -j"$(nproc)" || env -u CI make -j1 V=s
 
       - name: Loop 2 Hard Budget & MIPS32 ELF Audit
         run: |
-          ROOTFS_DIR="$(find /tmp/immortalwrt-e8820v2/build_dir/target-mipsel_24kc_musl -maxdepth 1 -type d -name 'root-ramips' | head -n1)"
+          ROOTFS_DIR="$(find /tmp/immortalwrt/build_dir/target-mipsel_24kc_musl -maxdepth 1 -type d -name 'root-ramips' | head -n1)"
           python3 scripts/check_image_budget.py \
-            --bin-dir /tmp/immortalwrt-e8820v2/bin/targets/ramips/mt7621 \
+            --bin-dir /tmp/immortalwrt/bin/targets/ramips/mt7621 \
             --rootfs-dir "$ROOTFS_DIR" \
             --max-mb 10.5
 
@@ -67,8 +84,8 @@ jobs:
         with:
           name: zte-e8820v2-campus-firmware
           path: |
-            /tmp/immortalwrt-e8820v2/bin/targets/ramips/mt7621/*zte_e8820v2*
-            /tmp/immortalwrt-e8820v2/bin/targets/ramips/mt7621/sha256sums
+            /tmp/immortalwrt/bin/targets/ramips/mt7621/*zte_e8820v2*
+            /tmp/immortalwrt/bin/targets/ramips/mt7621/sha256sums
           retention-days: 30
 
   loop3-build-malta:
@@ -93,14 +110,31 @@ jobs:
             zlib1g-dev file wget swig ccache time
 
       - name: Assemble ImmortalWrt 21.02.7 Build Tree (malta/le QEMU)
-        run: bash scripts/assemble_build_tree.sh malta /tmp/immortalwrt-malta
+        run: bash scripts/assemble_build_tree.sh malta /tmp/immortalwrt
+
+      - name: Restore Shared OpenWrt Toolchain, dl & ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/immortalwrt/dl
+            /tmp/immortalwrt/.ccache
+            /tmp/immortalwrt/staging_dir/host
+            /tmp/immortalwrt/staging_dir/hostpkg
+            /tmp/immortalwrt/staging_dir/toolchain-*
+          key: openwrt-mipsel24kc-${{ hashFiles('repos/immortalwrt-base/upstream.lock') }}-v1
+          restore-keys: |
+            openwrt-mipsel24kc-${{ hashFiles('repos/immortalwrt-base/upstream.lock') }}-
+
+      - name: Refresh Restored Toolchain Stamp Timestamps
+        run: |
+          find /tmp/immortalwrt/staging_dir/host/stamp /tmp/immortalwrt/staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
 
       - name: Download Sources
-        working-directory: /tmp/immortalwrt-malta
+        working-directory: /tmp/immortalwrt
         run: make download -j8
 
       - name: Build Malta/LE QEMU Image (Same mipsel_24kc / Linux 5.4 Stack)
-        working-directory: /tmp/immortalwrt-malta
+        working-directory: /tmp/immortalwrt
         run: env -u CI make -j"$(nproc)" || env -u CI make -j1 V=s
 
       - name: Upload Malta/LE QEMU Image Artifact
@@ -108,8 +142,8 @@ jobs:
         with:
           name: malta-le-qemu-image
           path: |
-            /tmp/immortalwrt-malta/bin/targets/malta/le/*malta-le-vmlinux.elf
-            /tmp/immortalwrt-malta/bin/targets/malta/le/*malta-le-rootfs-ext4.img*
+            /tmp/immortalwrt/bin/targets/malta/le/*malta-le-vmlinux.elf
+            /tmp/immortalwrt/bin/targets/malta/le/*malta-le-rootfs-ext4.img*
           retention-days: 14
 
   loop3-qemu-64mb-e2e:
