@@ -39,6 +39,7 @@ define Package/ua2f/install
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/ua2f $(1)/usr/bin/ua2f
 	$(INSTALL_CONF) ./files/ua2f.config $(1)/etc/config/ua2f
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/openwrt/files/ua2f.init $(1)/etc/init.d/ua2f
+	sed -i 's/IPT_M="iptables -t mangle"/IPT_M="iptables -w 5 -t mangle"/; s/IPT6_M="ip6tables -t mangle"/IPT6_M="ip6tables -w 5 -t mangle"/' $(1)/etc/init.d/ua2f
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/openwrt/files/ua2f.uci $(1)/etc/uci-defaults/80-ua2f
 endef
 
