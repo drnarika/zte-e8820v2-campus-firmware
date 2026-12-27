@@ -65,28 +65,45 @@ class SerialConsole:
                     return
         raise TimeoutError(f"QEMU failed to reach shell within {timeout}s:\n{acc[-1200:]}")
 
-    def cmd(self, command: str, timeout: int = 20) -> str:
-        marker = f"__DONE_{int(time.time() * 1000) % 1000000}__"
-        self.drain(0.1)
-        self.sock.sendall(f"{command}; echo {marker}:$?\n".encode("utf-8"))
+    def cmd(self, command: str, timeout: int = 30) -> str:
+        tag = str(int(time.time() * 1000) % 1000000)
+        marker = f"__DONE_{tag}__"
+        self.drain(0.15)
+        # Split marker in echoed command so TTY echo never falsely matches real output
+        wire = f"{command}; echo \"__DONE\"_\"{tag}__=$?\"\n"
+        self.sock.sendall(wire.encode("utf-8"))
         end = time.time() + timeout
         buf = ""
         while time.time() < end:
-            buf += self.drain(0.3)
-            if f"{marker}:" in buf:
+            buf += self.drain(0.25)
+            if f"{marker}=" in buf:
                 break
-        if f"{marker}:" not in buf:
+        if f"{marker}=" not in buf:
             raise TimeoutError(f"Command timed out: {command}\nPartial output:\n{buf[-600:]}")
-        # Clean echo and marker
+        # Extract lines between echoed command and real marker output
         lines = buf.splitlines()
         out_lines = []
+        started = False
         for ln in lines:
-            if marker in ln:
+            if f"{marker}=" in ln:
                 break
+            if not started:
+                if f'"{tag}__=' in ln or command.strip()[:16] in ln:
+                    started = True
+                continue
             out_lines.append(ln)
-        if out_lines and command.strip()[:20] in out_lines[0]:
-            out_lines = out_lines[1:]
         return "\n".join(out_lines)
+
+    def run_script(self, script_text: str, timeout: int = 60) -> str:
+        import base64
+        b64 = base64.b64encode(script_text.encode("utf-8")).decode("ascii")
+        # Write in small chunks so 16-byte UART FIFO never drops bytes
+        self.cmd("rm -f /tmp/e2e_step.b64 /tmp/e2e_step.sh", timeout=15)
+        for i in range(0, len(b64), 120):
+            chunk = b64[i:i + 120]
+            self.cmd(f"printf '%s' '{chunk}' >> /tmp/e2e_step.b64", timeout=15)
+        self.cmd("base64 -d /tmp/e2e_step.b64 > /tmp/e2e_step.sh", timeout=15)
+        return self.cmd("sh /tmp/e2e_step.sh", timeout=timeout)
 
 
 def start_tcp_echo_443(bind_ip: str):
@@ -182,7 +199,7 @@ uci commit eportal_auth
 /etc/init.d/eportal-authd restart
 sleep 5
 """
-    print(con.cmd(setup_script.strip(), timeout=60))
+    print(con.run_script(setup_script.strip(), timeout=90))
 
     # ---------- TEST 1: ePortal Auto-Login + Kick Auto-Recovery ----------
     print("\n=== [Loop 3.1] Verifying MIPS32 eportal-authd Auto-Login & Auto-Recovery ===")
