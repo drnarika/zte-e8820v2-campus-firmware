@@ -52,3 +52,31 @@
   python scripts/extract_eeprom.py whole.bin -o eeprom.bin
   ```
 - 详细刷机手册见 [docs/FLASHING_E8820V2.md](docs/FLASHING_E8820V2.md)，实施计划见 [docs/PLAN.md](docs/PLAN.md)。
+
+---
+
+## 参考文献与致谢（References & Acknowledgments）
+
+### 1. 社区固件底座与硬件引导
+- **ImmortalWrt（`v21.02.7`）**：https://github.com/immortalwrt/immortalwrt （本项目固件底座，锁定 Linux 5.4 / `ramips/mt7621` DSA 与 LuCI 21.02）
+- **OpenWrt Project**：https://github.com/openwrt/openwrt （UCI、procd、netfilter 与 LuCI 文档参考）
+- **Breed Bootloader（hackpascal）**：https://breed.hackpascal.net/ （MT7621 公版 `0x50000` 闪存布局与不死引导机制）
+
+### 2. 恩山无线论坛与社区 E8820 V2 研究记录
+- **恩山 `yumeimm`（tid=530906）**：《中兴E8820V2(电信天翼宽带类似新路由3歌华链)-拆机及OpenWrt固件》— https://www.right.com.cn/forum/thread-530906-1-1.html （硬件拆机规格、TTL 串口、E8820V2 专用 Breed 及 `whole.bin` 中 2.4G `0x2F000` / 5G `0x2F800` EEPROM 偏移）
+- **恩山 `ROOTQb`（tid=8433413）**：《中兴E8820V2比较完美的DTS，以及个人编译的固件分享。》— https://www.right.com.cn/forum/thread-8433413-1-1.html （64MB 内存下 ImmortalWrt 21.02.7 稳定性验证、23.05/24.10 OOM 结论及 MT7612EN 在 Linux 5.4 下 WPA3/802.11w 避坑说明）
+- **恩山讨论贴（tid=8373011）**：https://www.right.com.cn/forum/thread-8373011-1-1.html （32MB NOR / 128–256MB DDR2 硬改实录与专用 Breed 内存限制）
+- **Jonny's Blog**：https://jonnys.top/posts/0024/ （E8820V2 刷机踩坑与验证记录）
+- **Gocloud 论坛（tid=14248）**：http://www.gocloud.cn/bbs/forum.php?mod=viewthread&tid=14248 （E8820V2 / E8822 V2 硬件配置核对）
+- **NTPCB（tid=120027）**：https://bbs.ntpcb.com/forum.php?mod=viewthread&tid=120027 （中兴 E8820S 拆机对照，用于区分 E8820S 与 E8820V2）
+
+### 3. 校园网防检测与锐捷 ePortal 协议参考
+- **LINUX DO 社区**：《锐捷校园网解限探索记录》— https://linux.do/t/topic/2892407 （TTL 统一改写、WAN 入站 TTL=2、丢弃 TTL=1 探测、HTTP UA 改写、封 QUIC/组播、DNS 劫持等整体防共享探测架构参考）
+- **Zxilly/UA2F（`v4.0.6`, GPL-3.0）**：https://github.com/Zxilly/UA2F （本项目 `repos/ua2f` 直接跟踪的上游 C 实现，MIPS32 仅 16 KB）
+- **Barabama/RuijieEportal**：https://github.com/Barabama/RuijieEportal （锐捷 `pageInfo` / `login` / `getOnlineUserInfo` 接口结构与 RSA 加密流程参考）
+- **amlkiller/HustWebAuth**：https://github.com/amlkiller/HustWebAuth （锐捷 `security.js` 反转拼接 RSA-1024 与 `login_bch.js` 双重 URL 编码参考）
+
+### 4. 自动化验证工具链
+- **QEMU（`qemu-system-mipsel` / Malta）**：https://www.qemu.org/ （Loop 3 严格 64MB RAM 同架构端到端测试环境）
+
+> **开源协议说明**：本仓库自研脚本、配置、`eportal-authd`、`ttl-guard` 与 `luci-app-campus-guard` 采用 MIT 协议；集成的上游组件（如 `ImmortalWrt`、`Zxilly/UA2F`）分别遵循其各自的开源协议（GPL-2.0 / GPL-3.0）。

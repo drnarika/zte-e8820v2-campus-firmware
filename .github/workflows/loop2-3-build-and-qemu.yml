@@ -3,6 +3,9 @@ name: Loop 2 & 3 - Build E8820V2 Firmware + 64MB QEMU E2E
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       skip_e8820v2_build:
