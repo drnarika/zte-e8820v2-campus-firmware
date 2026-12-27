@@ -302,8 +302,8 @@ sleep 5
 
     cap_txt = open(pcap_out).read()
     ttls = re.findall(r"ttl (\d+)", cap_txt)
-    ipids = [int(x) for x in re.findall(r"\bid (\d+)", cap_txt)]
-    print(f"  Captured WAN ICMP TTLs: {ttls} | IP-IDs: {ipids}")
+    ipids = [int(x) for x in re.findall(r"ttl \d+, id (\d+),", cap_txt)]
+    print(f"  Captured WAN ICMP TTLs: {ttls} | IPv4 IP-IDs: {ipids}")
     assert len(ttls) >= 2, f"Expected captured ICMP packets on {args.wan_dev}, got:\n{cap_txt}"
     assert all(t == "64" for t in ttls), f"Expected all WAN outgoing TTLs to be 64, got {ttls}"
 
