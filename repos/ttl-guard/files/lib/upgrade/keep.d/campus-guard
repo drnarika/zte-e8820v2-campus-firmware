@@ -1,0 +1,10 @@
+/etc/config/eportal_auth
+/etc/config/ttl_guard
+/etc/config/ua2f
+/etc/config/smartdns
+/etc/config/sqm
+/etc/config/nlbwmon
+/etc/config/ksmbd
+/etc/config/ttyd
+/etc/crontabs/root
+/etc/smartdns/custom.conf

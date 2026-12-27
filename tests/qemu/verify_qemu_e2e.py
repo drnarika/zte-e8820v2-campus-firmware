@@ -225,6 +225,7 @@ uci set ttl_guard.main.enabled='1'
 uci set ttl_guard.main.wan_iface='wan'
 uci set ttl_guard.main.out_ttl='64'
 uci set ttl_guard.main.ipid_mode='inc'
+uci set ttl_guard.main.strip_tcp_ts='1'
 uci set ttl_guard.main.set_wan_in_ttl2='1'
 uci set ttl_guard.main.drop_ttl1='1'
 uci commit ttl_guard
@@ -326,8 +327,21 @@ sleep 5
     assert drop_match and int(drop_match.group(1)) >= 1, f"TTL=1 drop counter did not increment!\n{pre_counters}"
     print(f"  [PASS] Outgoing TTL=64 normalized & incoming TTL=1 dropped (pkts={drop_match.group(1)})")
 
-    # ---------- TEST 3: Real Wire UA2F HTTP Rewriting + Port 443 Pass-through ----------
-    print("\n=== [Loop 3.3] Verifying Real Wire UA2F HTTP Rewriting & Port 443 Pass-through ===")
+    # ---------- TEST 3: Real Wire UA2F HTTP Rewriting, TCP Timestamp Strip & Port 443 Pass-through ----------
+    print("\n=== [Loop 3.3] Verifying Real Wire UA2F, TCP Timestamp Strip & Port 443 Pass-through ===")
+    # Verify router itself has net.ipv4.tcp_timestamps = 0
+    ts_sys = con.cmd("cat /proc/sys/net/ipv4/tcp_timestamps").strip()
+    assert ts_sys.splitlines()[-1].strip() == "0", f"Expected router tcp_timestamps=0, got: {ts_sys}"
+
+    # Capture WAN TCP SYN packets while LAN client initiates real TCP connections (validates both strip & checksum!)
+    syn_out = os.path.join(args.tmpdir, "tcp_syn_cap.txt")
+    syn_proc = subprocess.Popen(
+        ["tcpdump", "-i", args.wan_dev, "-nn", "-v", "-l",
+         f"tcp and dst host {args.wan_ip} and (tcp[tcpflags] & tcp-syn != 0)"],
+        stdout=open(syn_out, "w"), stderr=subprocess.DEVNULL,
+    )
+    time.sleep(0.5)
+
     ua_orig = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15"
     echo_resp = run_in_ns(
         args.lan_ns,
@@ -341,14 +355,23 @@ sleep 5
     assert "iPhone" not in recv_ua and "Mac OS X" not in recv_ua, f"UA2F did NOT rewrite User-Agent! Got: {recv_ua}"
     assert len(recv_ua) == len(ua_orig) and set(recv_ua) <= {"F", " "}, f"Unexpected rewritten UA: {recv_ua}"
 
-    # Verify port 443 passes through untouched
+    # Verify port 443 passes through untouched (also verifies TCP handshake checksum validity after TS strip)
     tls_test = run_in_ns(
         args.lan_ns,
         ["python3", "-c",
          f"import socket; s=socket.create_connection(('{args.wan_ip}', 443), timeout=5); s.sendall(b'CLIENTHELLO'); print(s.recv(64).decode()); s.close()"]
     ).strip()
     assert tls_test == "TLS_PASSTHROUGH_OK:CLIENTHELLO", f"Port 443 broken: {tls_test}"
-    print("  [PASS] UA2F rewrote cleartext HTTP UA to F-string & port 443 passed through intact")
+
+    time.sleep(0.4)
+    syn_proc.terminate()
+    syn_proc.wait(timeout=5)
+    syn_txt = open(syn_out).read()
+    print("  Captured WAN TCP SYN sample:\n", "\n".join(syn_txt.splitlines()[:6]))
+    assert "Flags [S]" in syn_txt, f"Expected captured WAN TCP SYN packets, got:\n{syn_txt}"
+    assert "TS val" not in syn_txt and "timestamp" not in syn_txt.lower(), \
+        f"TCP Timestamp option leaked on WAN!\n{syn_txt}"
+    print("  [PASS] UA2F rewrote cleartext HTTP UA, TCP Timestamp stripped with valid checksum, & port 443 intact")
 
     # ---------- TEST 4: LuCI Web UI & Campus Guard Smoke Test + Hot-Reload ----------
     print("\n=== [Loop 3.4] Verifying LuCI Login, Campus Guard Pages & Hot-Reload ===")
@@ -366,6 +389,7 @@ for path in [
     '/cgi-bin/luci/admin/services/campus_guard/auth',
     '/cgi-bin/luci/admin/services/campus_guard/anti_detect',
     '/cgi-bin/luci/admin/services/campus_guard/ops',
+    '/cgi-bin/luci/admin/system/ttyd/config',
 ]:
     try:
         resp = op.open('http://192.168.1.1' + path, timeout=10)
@@ -382,8 +406,8 @@ try:
 except urllib.error.HTTPError as e:
     print(f'HTTP ERROR {e.code} on api_status:', e.read().decode('utf-8', errors='replace')[:1200], file=sys.stderr)
     raise
-assert api['auth_running'] is True and api['ua2f_running'] is True and api['ttl_active'] is True and api['ipid_loaded'] is True, f'API status bad: {api}'
-print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running','ttl_active','ipid_loaded','mem_avail_mb')})
+assert api['auth_running'] is True and api['ua2f_running'] is True and api['ttl_active'] is True and api['ipid_loaded'] is True and api['tcp_ts_strip'] is True, f'API status bad: {api}'
+print('  LuCI API status OK:', {k: api[k] for k in ('auth_running','ua2f_running','ttl_active','ipid_loaded','tcp_ts_strip','ttyd_running','mem_avail_mb')})
 
 # Verify redacted diagnostic bundle export & consumer OUI MAC generator API
 diag = op.open('http://192.168.1.1/cgi-bin/luci/admin/services/campus_guard/api_diag_export', timeout=15).read().decode('utf-8', errors='replace')
@@ -427,12 +451,25 @@ print('  LuCI randmac API OK:', rmac['mac'])
     assert tot_mb <= 66.0, f"QEMU was not constrained to 64MB! MemTotal={tot_mb:.1f} MiB"
     assert avail_mb >= 15.0, f"MemAvailable {avail_mb:.1f} MiB < 15.0 MiB threshold!"
 
-    # Verify extended feature binaries present & ksmbd stays idle/disabled by default on 64MB
-    ext_chk = con.cmd("for b in wg smartdns nlbwmon ksmbd.mountd etherwake; do command -v $b; done; pidof ksmbd.mountd || echo KSMBD_IDLE")
+    # Test LAN-only MAC WAN blocklist: block LAN client MAC -> LAN ping still works, WAN ping blocked, then unblock
+    lan_mac = run_in_ns(args.lan_ns, ["sh", "-c", "ip link show | awk '/link\\/ether/{print $2; exit}'"]).strip()
+    assert len(lan_mac) == 17, f"Failed to detect LAN client MAC: {lan_mac}"
+    con.cmd(f"uci add_list ttl_guard.main.blocked_wan_mac='{lan_mac}' && uci commit ttl_guard && /etc/init.d/ttl-guard reload")
+    run_in_ns(args.lan_ns, ["ping", "-c", "1", "-W", "2", "192.168.1.1"])
+    blk_rc = subprocess.call(["ip", "netns", "exec", args.lan_ns, "ping", "-c", "1", "-W", "2", args.wan_ip],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert blk_rc != 0, f"LAN client {lan_mac} should be blocked from WAN!"
+    con.cmd("uci -q delete ttl_guard.main.blocked_wan_mac && uci commit ttl_guard && /etc/init.d/ttl-guard reload")
+    run_in_ns(args.lan_ns, ["ping", "-c", "1", "-W", "2", args.wan_ip])
+    print(f"  [PASS] LAN-only MAC WAN blocklist verified on wire (mac={lan_mac}: LAN ok, WAN blocked -> unblocked ok)")
+
+    # Verify extended feature binaries, sysupgrade keep.d whitelist & ksmbd idle by default on 64MB
+    ext_chk = con.cmd("for b in wg smartdns nlbwmon ksmbd.mountd etherwake ttyd; do command -v $b; done; test -f /lib/upgrade/keep.d/campus-guard && echo KEEP_D_OK; pidof ksmbd.mountd || echo KSMBD_IDLE")
     print("  Extended feature pack check:\n", ext_chk)
     ext_lines = {ln.strip() for ln in ext_chk.splitlines()}
-    for expected_bin in ("/usr/bin/wg", "/usr/sbin/smartdns", "/usr/sbin/nlbwmon", "/usr/sbin/ksmbd.mountd", "/usr/bin/etherwake"):
+    for expected_bin in ("/usr/bin/wg", "/usr/sbin/smartdns", "/usr/sbin/nlbwmon", "/usr/sbin/ksmbd.mountd", "/usr/bin/etherwake", "/usr/bin/ttyd"):
         assert expected_bin in ext_lines, f"Missing expected feature binary {expected_bin}!\n{ext_chk}"
+    assert "KEEP_D_OK" in ext_lines, f"Missing /lib/upgrade/keep.d/campus-guard!\n{ext_chk}"
     assert "KSMBD_IDLE" in ext_lines, f"ksmbd should remain idle by default on 64MB!\n{ext_chk}"
 
     oom_out = con.cmd("OOM_N=$(dmesg | grep -ciE 'out of memory|oom-killer|invoked oom' || true); echo OOM_COUNT=$OOM_N")

@@ -55,6 +55,7 @@ def main() -> int:
             "usr/lib/ttl-guard/guest_wifi.sh",
             "usr/lib/ttl-guard/watchdog.sh",
             "usr/lib/ttl-guard/diag_export.sh",
+            "lib/upgrade/keep.d/campus-guard",
             "etc/init.d/ttl-guard",
             "etc/init.d/eportal-authd",
             "usr/lib/lua/luci/controller/campus_guard.lua",
@@ -64,6 +65,7 @@ def main() -> int:
             "usr/sbin/nlbwmon",
             "usr/sbin/ksmbd.mountd",
             "usr/bin/etherwake",
+            "usr/bin/ttyd",
         ]:
             full = os.path.join(args.rootfs_dir, req)
             if not os.path.exists(full):

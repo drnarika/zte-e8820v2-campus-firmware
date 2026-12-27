@@ -1,4 +1,5 @@
 local sys = require "luci.sys"
+local fs = require "nixio.fs"
 local uci = require "luci.model.uci".cursor()
 
 m = Map("ttl_guard", translate("Terminal Spoofing, Guest Wi-Fi & 64MB Ops"),
@@ -97,7 +98,30 @@ o = s3:option(Value, "auto_reboot_hour", translate("Reboot Hour (0-23)"))
 o.datatype = "range(0,23)"
 o.default = "4"
 
+-- 4. LAN-Only Devices (Block WAN Access by MAC)
+s4 = m:section(NamedSection, "main", "ttl_guard", translate("LAN-Only Devices (Block WAN Access)"))
+s4.anonymous = false
+s4.addremove = false
+
+o = s4:option(DynamicList, "blocked_wan_mac", translate("Blocked Device MAC Addresses"))
+o.datatype = "macaddr"
+o.placeholder = "AA:BB:CC:DD:EE:FF"
+o.description = translate("Selected LAN devices can still communicate inside LAN (e.g. printer/IoT) while their WAN internet access is blocked.")
+
+local seen = {}
+local leases = fs.readfile("/tmp/dhcp.leases")
+if leases then
+	for line in leases:gmatch("[^\r\n]+") do
+		local _, mac, ip, host = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+		if mac and not seen[mac:upper()] then
+			seen[mac:upper()] = true
+			o:value(mac:upper(), string.format("%s (%s - %s)", mac:upper(), ip or "", host or "*"))
+		end
+	end
+end
+
 function m.on_after_commit(self)
+	sys.call("/etc/init.d/ttl-guard reload >/dev/null 2>&1")
 	sys.call("/usr/lib/ttl-guard/spoof.sh apply >/dev/null 2>&1")
 	sys.call("/usr/lib/ttl-guard/guest_wifi.sh >/dev/null 2>&1")
 	sys.call("/usr/lib/ttl-guard/watchdog.sh sync-cron >/dev/null 2>&1")

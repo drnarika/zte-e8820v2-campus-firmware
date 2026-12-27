@@ -179,11 +179,21 @@ def step_ttl_guard_rule_order():
     assert '-j TTL --ttl-set "$OUT_TTL"' in txt, "Missing outgoing TTL normalization!"
     assert '-j MARK --set-xmark 0x10/0x30' in txt, "Missing IPID sequential mark rule!"
     assert '-j MARK --set-xmark 0x30/0x30' in txt, "Missing IPID random mark rule!"
+    assert '-j MARK --set-xmark 0x40/0x40' in txt, "Missing TCP Timestamp strip mark rule!"
+    assert '-m mac --mac-source "$mac"' in txt, "Missing LAN-only MAC WAN block rule!"
 
-    # Audit rkp-ipid SMP safety
+    # Audit rkp-ipid SMP safety & TCP Timestamp stripping
     ipid_src = open(os.path.join(ROOT, "repos", "rkp-ipid", "src", "rkp-ipid.c"), encoding="utf-8").read()
     assert "atomic_inc_return" in ipid_src, "rkp-ipid.c must use SMP-safe atomic_inc_return!"
     assert "NF_IP_PRI_NAT_SRC + 1" in ipid_src, "rkp-ipid.c must hook after NAT_SRC!"
+    assert "strip_tcp_timestamp" in ipid_src and "inet_proto_csum_replace2" in ipid_src, \
+        "rkp-ipid.c must implement safe TCP Timestamp stripping with incremental checksum!"
+
+    # Audit sysupgrade keep.d whitelist
+    keep_path = os.path.join(ROOT, "repos", "ttl-guard", "files", "lib", "upgrade", "keep.d", "campus-guard")
+    keep_txt = open(keep_path, encoding="utf-8").read()
+    for req_cfg in ("/etc/config/eportal_auth", "/etc/config/ttl_guard", "/etc/config/ua2f", "/etc/crontabs/root"):
+        assert req_cfg in keep_txt, f"Missing {req_cfg} in sysupgrade keep.d whitelist!"
 
     # On POSIX/Linux CI, also run real sh -n and mock iptables trace
     if shutil.which("sh") and platform.system() != "Windows":
@@ -206,20 +216,23 @@ def step_ttl_guard_rule_order():
             env = os.environ.copy()
             env.update({
                 "IPTABLES_BIN": mock_ipt, "ENABLED": "1", "WAN_DEV": "eth1",
-                "OUT_TTL": "128", "IPID_MODE": "inc", "BLOCK_LAN_PORTAL": "1",
-                "PORTAL_IP": "198.51.100.1", "CONNLIMIT_PER_IP": "256",
+                "OUT_TTL": "128", "IPID_MODE": "inc", "STRIP_TCP_TS": "1",
+                "BLOCK_LAN_PORTAL": "1", "PORTAL_IP": "198.51.100.1",
+                "CONNLIMIT_PER_IP": "256", "BLOCKED_WAN_MACS": "AA:BB:CC:DD:EE:FF",
             })
             subprocess.check_call(["sh", script, "apply"], env=env)
             cmds = open(log_file, encoding="utf-8").read()
             assert "-t mangle -A TTL_GUARD_POST -o eth1 -j TTL --ttl-set 128" in cmds
             assert "-t mangle -A TTL_GUARD_POST -o eth1 -j MARK --set-xmark 0x10/0x30" in cmds
+            assert "-t mangle -A TTL_GUARD_POST -o eth1 -p tcp -j MARK --set-xmark 0x40/0x40" in cmds
             assert "-t mangle -A TTL_GUARD_PRE -i eth1 -m ttl --ttl-eq 1 -j DROP" in cmds
             assert "-t mangle -A TTL_GUARD_PRE -i eth1 -m ttl --ttl-gt 1 -j TTL --ttl-set 2" in cmds
             assert cmds.index("--ttl-eq 1 -j DROP") < cmds.index("--ttl-gt 1 -j TTL --ttl-set 2")
             assert "-t filter -A TTL_GUARD_FWD -i br-lan -d 198.51.100.1 -j REJECT" in cmds
+            assert "-t filter -A TTL_GUARD_FWD -i br-lan -o eth1 -m mac --mac-source AA:BB:CC:DD:EE:FF -j REJECT" in cmds
             print("  [PASS] Mock iptables execution & generated rules verified")
     else:
-        print("  [PASS] Static hook-order & IPID audit verified (mock sh run executes in Linux CI)")
+        print("  [PASS] Static hook-order, IPID, TCP-TS & keep.d audit verified (mock sh run executes in Linux CI)")
 
 
 def step_static_syntax():

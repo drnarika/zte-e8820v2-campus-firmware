@@ -8,7 +8,9 @@
       <tr class="tr"><td class="td left"><%:Detected Portal / WAN IP%></td><td class="td left" id="cg-portal">-</td></tr>
       <tr class="tr"><td class="td left"><%:TTL Guard Firewall%></td><td class="td left" id="cg-ttl">-</td></tr>
       <tr class="tr"><td class="td left"><%:IPID Module (rkp-ipid)%></td><td class="td left" id="cg-ipid">-</td></tr>
+      <tr class="tr"><td class="td left"><%:TCP Timestamp Strip%></td><td class="td left" id="cg-tcpts">-</td></tr>
       <tr class="tr"><td class="td left"><%:UA2F Rewriter%></td><td class="td left" id="cg-ua2f">-</td></tr>
+      <tr class="tr"><td class="td left"><%:Web Terminal (ttyd)%></td><td class="td left" id="cg-ttyd">-</td></tr>
       <tr class="tr"><td class="td left"><%:Android USB Tethering (usbwan)%></td><td class="td left" id="cg-usbwan">-</td></tr>
       <tr class="tr"><td class="td left"><%:Available RAM%></td><td class="td left" id="cg-mem">-</td></tr>
     </table>
@@ -32,7 +34,9 @@ function cgRefresh() {
     document.getElementById('cg-portal').innerText = (a.portal_url || '-') + ' / ' + (a.wan_ip || '-');
     document.getElementById('cg-ttl').innerText = d.ttl_active ? 'ACTIVE' : 'INACTIVE';
     document.getElementById('cg-ipid').innerText = d.ipid_loaded ? 'LOADED' : 'NOT LOADED';
+    document.getElementById('cg-tcpts').innerText = d.tcp_ts_strip ? 'ACTIVE' : 'INACTIVE';
     document.getElementById('cg-ua2f').innerText = d.ua2f_running ? 'RUNNING' : 'STOPPED';
+    document.getElementById('cg-ttyd').innerText = d.ttyd_running ? 'RUNNING' : 'STOPPED';
     document.getElementById('cg-usbwan').innerText = d.usbwan_ip ? ('CONNECTED (' + d.usbwan_ip + ')') : 'STANDBY';
     document.getElementById('cg-mem').innerText = (d.mem_avail_mb || 0) + ' MB';
     document.getElementById('cg-logs').innerText = d.logs || '(no logs yet)';

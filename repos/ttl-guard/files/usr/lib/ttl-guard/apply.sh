@@ -31,7 +31,12 @@ acquire_lock() {
 	trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
 }
 
+append_blocked_mac() {
+	BLOCKED_WAN_MACS="${BLOCKED_WAN_MACS} $1"
+}
+
 load_uci() {
+	BLOCKED_WAN_MACS="${BLOCKED_WAN_MACS:-}"
 	if [ -f /lib/functions.sh ]; then
 		. /lib/functions.sh
 		. /lib/functions/network.sh
@@ -40,6 +45,7 @@ load_uci() {
 		config_get WAN_IFACE main wan_iface "wan"
 		config_get OUT_TTL main out_ttl "64"
 		config_get IPID_MODE main ipid_mode "inc"
+		config_get_bool STRIP_TCP_TS main strip_tcp_ts 1
 		config_get_bool SET_WAN_IN_TTL2 main set_wan_in_ttl2 1
 		config_get_bool DROP_TTL1 main drop_ttl1 1
 		config_get_bool BLOCK_QUIC main block_quic 1
@@ -49,6 +55,8 @@ load_uci() {
 		config_get_bool BLOCK_LAN_PORTAL main block_lan_portal 0
 		config_get PORTAL_IP main portal_ip ""
 		config_get CONNLIMIT_PER_IP main connlimit_per_ip "0"
+		BLOCKED_WAN_MACS=""
+		config_list_foreach main blocked_wan_mac append_blocked_mac
 
 		WAN_DEV=""
 		network_get_device WAN_DEV "$WAN_IFACE" 2>/dev/null || true
@@ -58,6 +66,7 @@ load_uci() {
 		WAN_DEV="${WAN_DEV:-eth1}"
 		OUT_TTL="${OUT_TTL:-64}"
 		IPID_MODE="${IPID_MODE:-inc}"
+		STRIP_TCP_TS="${STRIP_TCP_TS:-1}"
 		SET_WAN_IN_TTL2="${SET_WAN_IN_TTL2:-1}"
 		DROP_TTL1="${DROP_TTL1:-1}"
 		BLOCK_QUIC="${BLOCK_QUIC:-1}"
@@ -117,6 +126,11 @@ apply_rules() {
 			;;
 	esac
 
+	# 1c. Optional outgoing TCP Timestamp option stripping mark (0x40/0x40) for kmod-rkp-ipid
+	if [ "$STRIP_TCP_TS" = "1" ]; then
+		ipt -t mangle -A TTL_GUARD_POST -o "$WAN_DEV" -p tcp -j MARK --set-xmark 0x40/0x40
+	fi
+
 	# 2. Drop TTL=1 traceroute/detection probes arriving from WAN in mangle PREROUTING
 	#    (must run BEFORE TTL=2 rewrite and BEFORE ip_forward decrements TTL 2->1,
 	#     so normal WAN->LAN replies pass filter FORWARD and no ICMP Time Exceeded leaks)
@@ -155,6 +169,14 @@ apply_rules() {
 	if [ "$CONNLIMIT_PER_IP" -gt 0 ]; then
 		ipt -t filter -A TTL_GUARD_FWD -i br-lan -p tcp --syn -m connlimit --connlimit-above "$CONNLIMIT_PER_IP" --connlimit-mask 32 -j REJECT --reject-with tcp-reset
 	fi
+
+	# 7b. LAN-only device WAN blocklist (by source MAC, allows LAN access while blocking WAN)
+	# shellcheck disable=SC2086
+	for mac in $BLOCKED_WAN_MACS; do
+		if printf '%s\n' "$mac" | grep -qE '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'; then
+			ipt -t filter -A TTL_GUARD_FWD -i br-lan -o "$WAN_DEV" -m mac --mac-source "$mac" -j REJECT --reject-with icmp-admin-prohibited
+		fi
+	done
 
 	# 8. Hijack LAN DNS (53) & optional NTP (123) to router local resolver
 	if [ "$HIJACK_DNS" = "1" ]; then

@@ -13,10 +13,11 @@ uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].timezone='CST-8'
 uci commit system
 
-# 3. Cap conntrack table size to keep kernel RAM predictable on 64MB
+# 3. Cap conntrack table size to keep kernel RAM predictable on 64MB & disable router TCP timestamps
 cat << 'EOF' > /etc/sysctl.d/90-e8820v2-memory.conf
 net.netfilter.nf_conntrack_max = 4096
 net.netfilter.nf_conntrack_tcp_timeout_established = 1800
+net.ipv4.tcp_timestamps = 0
 vm.min_free_kbytes = 4096
 vm.swappiness = 60
 EOF
@@ -90,6 +91,12 @@ fi
 # 10. Keep KSMBD & wsdd2 disabled until user attaches USB storage and enables in LuCI (saves ~2-3MB RAM idle)
 [ -x /etc/init.d/ksmbd ] && /etc/init.d/ksmbd disable 2>/dev/null || true
 [ -x /etc/init.d/wsdd2 ] && /etc/init.d/wsdd2 disable 2>/dev/null || true
+
+# 10b. Bind Web Terminal (ttyd) strictly to LAN interface for security
+if [ -f /etc/config/ttyd ]; then
+	uci set ttyd.@ttyd[0].interface='@lan' 2>/dev/null || true
+	uci commit ttyd 2>/dev/null || true
+fi
 
 # 11. Install 64MB memory watchdog cron job
 [ -x /usr/lib/ttl-guard/watchdog.sh ] && /usr/lib/ttl-guard/watchdog.sh sync-cron 2>/dev/null || true

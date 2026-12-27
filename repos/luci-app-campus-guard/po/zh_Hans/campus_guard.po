@@ -249,3 +249,21 @@ msgstr "星期六"
 
 msgid "Reboot Hour (0-23)"
 msgstr "重启小时 (0-23)"
+
+msgid "Strip Outgoing TCP Timestamp Option (Anti-Clock-Skew)"
+msgstr "剥离出站 TCP Timestamp 选项（防多终端时钟偏移检测）"
+
+msgid "TCP Timestamp Strip"
+msgstr "TCP 时间戳剥离"
+
+msgid "Web Terminal (ttyd)"
+msgstr "网页终端 (ttyd)"
+
+msgid "LAN-Only Devices (Block WAN Access)"
+msgstr "局域网专用设备（禁止访问外网）"
+
+msgid "Blocked Device MAC Addresses"
+msgstr "禁止访问外网的设备 MAC 列表"
+
+msgid "Selected LAN devices can still communicate inside LAN (e.g. printer/IoT) while their WAN internet access is blocked."
+msgstr "列表中的局域网设备仍可正常内网通信（如打印机/监控/IoT），但将被防火墙拦截访问外网。"

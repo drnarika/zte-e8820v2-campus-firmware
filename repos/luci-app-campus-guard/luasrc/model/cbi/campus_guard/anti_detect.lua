@@ -21,6 +21,10 @@ o:value("random", translate("Random IP-ID (Higher CPU)"))
 o:value("off", translate("Disabled"))
 o.default = "inc"
 
+o = s:option(Flag, "strip_tcp_ts", translate("Strip Outgoing TCP Timestamp Option (Anti-Clock-Skew)"))
+o.default = "1"
+o.rmempty = false
+
 o = s:option(Flag, "set_wan_in_ttl2", translate("Set WAN Incoming TTL to 2"))
 o.default = "1"
 o.rmempty = false

@@ -33,10 +33,11 @@ lsmod 2>/dev/null | grep -E 'rkp_ipid|wireguard|sch_cake|ksmbd|rndis|cdc_ncm|ext
 
 echo ""
 echo "--- [4] Key Services ---"
-for svc in eportal-authd ua2f dnsmasq smartdns nlbwmon ksmbd.mountd uhttpd dropbear crond; do
+for svc in eportal-authd ua2f dnsmasq smartdns nlbwmon ksmbd.mountd ttyd uhttpd dropbear crond; do
 	pids="$(pidof "$svc" 2>/dev/null || true)"
 	printf '  %-16s : %s\n' "$svc" "${pids:-stopped}"
 done
+echo "  tcp_timestamps   : $(cat /proc/sys/net/ipv4/tcp_timestamps 2>/dev/null || echo unknown)"
 
 echo ""
 echo "--- [5] IPv4 Addresses & Routes ---"
